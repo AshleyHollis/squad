@@ -92,23 +92,27 @@ Squad stores your model preferences in `.squad/config.json`:
 | Git / Release | `claude-haiku-4.5` | Changelogs, tags, version bumps |
 | Designer / Visual | `claude-opus-4.6` | Vision capability required |
 
-## 18-Model Catalog
+## Model Catalog
 
-Squad supports 18 models across three tiers:
+Squad keeps a model catalog spanning Anthropic, OpenAI, and Google providers across three tiers. Listed latest-first within each tier.
 
-- **Premium:** claude-opus-4.6, claude-opus-4.6-fast, claude-opus-4.5
-- **Standard:** claude-sonnet-4.6, gpt-5.4, gpt-5.3-codex, gpt-5.2-codex, claude-sonnet-4, gpt-5.2, gpt-5.1-codex, gpt-5.1, gpt-5, gemini-3-pro-preview
-- **Fast/Cheap:** claude-haiku-4.5, gpt-5.1-codex-mini, gpt-4.1, gpt-5-mini
+- **Premium:** gpt-5.5, claude-opus-4.7, claude-opus-4.6, claude-opus-4.6-fast, claude-opus-4.5
+- **Standard:** gpt-5.5, claude-sonnet-4.6, claude-sonnet-4.5, gpt-5.4, gpt-5.3-codex, gemini-3-pro-preview
+- **Fast/Cheap:** claude-haiku-4.5, gpt-5.4-mini, gpt-5.4-nano, gpt-5-mini, gpt-4.1
+
+**Deprecated (still in catalog for backwards compat, but never selected by default):** claude-sonnet-4, gpt-5.2, gpt-5.2-codex, gpt-5.1, gpt-5.1-codex, gpt-5.1-codex-max, gpt-5.1-codex-mini. Honored when explicitly requested via Layer 1.
 
 ## Fallback Chains
 
 If a model is unavailable (plan restriction, rate limit, deprecation), Squad silently retries with the next in chain:
 
 ```
-Premium:  claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6
-Standard: claude-sonnet-4.6 → gpt-5.3-codex → gpt-5.4 → claude-sonnet-4 → gpt-5.2
-Fast:     claude-haiku-4.5 → gpt-5.1-codex-mini → gpt-4.1 → gpt-5-mini
+Premium:  gpt-5.5 → claude-opus-4.7 → claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6
+Standard: gpt-5.5 → claude-sonnet-4.6 → claude-sonnet-4.5 → gpt-5.4 → gpt-5.3-codex
+Fast:     claude-haiku-4.5 → gpt-5.4-mini → gpt-5.4-nano → gpt-4.1 → gpt-5-mini
 ```
+
+**Vision caveat:** GPT-5.5 leads the premium chain but its vision support is not documented in Copilot's model page. Designer/Visual agents needing image input should set `## Model: claude-opus-4.7` in their charter to bypass this concern.
 
 Never falls back UP in tier — a fast task won't land on a premium model.
 
@@ -118,7 +122,7 @@ Tell the coordinator what you want:
 
 - `"use opus for this"` — one-off premium for current task
 - `"always use opus"` — **persistent** preference saved to `.squad/config.json` (survives sessions)
-- `"use gpt-5.2-codex for Fenster"` — **persistent** per-agent override
+- `"use gpt-5.3-codex for Fenster"` — **persistent** per-agent override
 - `"switch back to automatic"` — clears persistent preference
 
 ## Economy Mode
@@ -177,7 +181,7 @@ what model did Kane use for that last task?
 Check which model was actually used for a completed task.
 
 ```
-use gpt-5.2-codex for all backend work
+use gpt-5.3-codex for all backend work
 ```
 
 Set a specific model for tasks in a particular domain.

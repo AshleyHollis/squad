@@ -183,13 +183,14 @@ export class AgentLifecycleManager {
       // Step 3: Resolve model
       const modelOptions: ModelResolutionOptions = {
         userOverride: modelOverride,
-        charterPreference: agentConfig.prompt.includes('## Model') 
+        charterPreference: agentConfig.prompt.includes('## Model')
           ? this.extractModelPreference(charterContent)
           : undefined,
         taskType,
         agentRole: agentName,
+        detectHostSession: true,
       };
-      
+
       const resolvedModel = resolveModel(modelOptions);
       
       // Step 4: Create session

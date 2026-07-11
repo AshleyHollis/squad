@@ -3,7 +3,7 @@
  */
 
 import { MODELS } from '../runtime/constants.js';
-import { applyEconomyMode } from '../config/models.js';
+import { applyEconomyMode, readCopilotSessionModel } from '../config/models.js';
 import type { EventBus } from '../runtime/event-bus.js';
 
 /**
@@ -19,7 +19,7 @@ export type ModelTier = 'premium' | 'standard' | 'fast';
 /**
  * Source of the model resolution.
  */
-export type ModelResolutionSource = 'user-override' | 'charter' | 'task-auto' | 'default';
+export type ModelResolutionSource = 'user-override' | 'host-session' | 'charter' | 'task-auto' | 'default';
 
 /**
  * Options for model resolution.
@@ -35,6 +35,13 @@ export interface ModelResolutionOptions {
   agentRole?: string;
   /** When true, apply economy mode substitution at Layer 3/4 */
   economyMode?: boolean;
+  /**
+   * When true, opt INTO Copilot CLI host session model auto-detection
+   * (reads `COPILOT_MODEL` env / `~/.copilot/settings.json`). Defaults to
+   * false so the function stays a pure resolver — production call sites
+   * (CLI spawn flow) explicitly opt in.
+   */
+  detectHostSession?: boolean;
 }
 
 /**
@@ -52,13 +59,20 @@ export interface ResolvedModel {
 }
 
 /**
- * Resolve the appropriate model using the 4-layer priority system.
- * 
+ * Resolve the appropriate model using the 5-layer priority system.
+ *
+ * Layers (first match wins):
+ *   Layer 1: User-specified override
+ *   Layer 1.5: Copilot CLI host session model (COPILOT_MODEL env / settings.json)
+ *   Layer 2: Charter preference
+ *   Layer 3: Task-aware auto-selection
+ *   Layer 4: Default
+ *
  * @param options - Model resolution options
  * @returns Resolved model with tier and fallback chain
  */
 export function resolveModel(options: ModelResolutionOptions): ResolvedModel {
-  const { userOverride, charterPreference, taskType, economyMode } = options;
+  const { userOverride, charterPreference, taskType, economyMode, detectHostSession } = options;
 
   // Layer 1: User Override (explicit — economy does not apply)
   if (userOverride && userOverride.trim().length > 0) {
@@ -69,6 +83,20 @@ export function resolveModel(options: ModelResolutionOptions): ResolvedModel {
       source: 'user-override',
       fallbackChain: [...MODELS.FALLBACK_CHAINS[tier]],
     };
+  }
+
+  // Layer 1.5: Copilot CLI host session model — opt-in only (call site sets detectHostSession)
+  if (detectHostSession) {
+    const hostModel = readCopilotSessionModel();
+    if (hostModel) {
+      const tier = inferTierFromModel(hostModel);
+      return {
+        model: hostModel,
+        tier,
+        source: 'host-session',
+        fallbackChain: [...MODELS.FALLBACK_CHAINS[tier]],
+      };
+    }
   }
 
   // Layer 2: Charter Preference (explicit — economy does not apply)

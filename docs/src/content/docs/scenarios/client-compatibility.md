@@ -51,9 +51,9 @@ Squad's **primary platform**. All features are fully supported.
   3. Task-aware auto-select (cost-first: haiku for docs, sonnet for code, opus for design)
   4. Default: `claude-haiku-4.5`
 - **Fallback chains:** 3 retries + nuclear (omit parameter → platform default)
-  - Premium: `claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.5 → (omit)`
-  - Standard: `claude-sonnet-4.5 → gpt-5.2-codex → claude-sonnet-4 → gpt-5.2 → (omit)`
-  - Fast: `claude-haiku-4.5 → gpt-5.1-codex-mini → gpt-4.1 → gpt-5-mini → (omit)`
+  - Premium: `claude-opus-4.7 → gpt-5.5 → claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6 → (omit)`
+  - Standard: `claude-sonnet-4.6 → gpt-5.5 → gpt-5.4 → gpt-5.3-codex → claude-sonnet-4.5 → claude-sonnet-4 → (omit)`
+  - Fast: `claude-haiku-4.5 → gpt-5.4-mini → gpt-5.4-nano → gpt-4.1 → gpt-5-mini → (omit)`
 
 ### Background/Async Execution
 

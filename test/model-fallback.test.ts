@@ -45,9 +45,10 @@ describe('Cross-tier fallback — standard chain exhaustion', () => {
     expect(visitedSet).toEqual(chainSet);
   });
 
-  it('premium chain starts with opus and walks through all premium options', () => {
+  it('premium chain leads with the user-preferred flagship and walks through all premium options', () => {
     const chain = DEFAULT_FALLBACK_CHAINS.premium;
-    expect(chain[0]).toBe('claude-opus-4.6');
+    expect(chain[0]).toBe('gpt-5.5');
+    expect(chain[1]).toBe('claude-opus-4.7');
 
     const attempted = new Set<string>();
     let count = 0;
@@ -161,13 +162,16 @@ describe('Provider preference — Claude family preference', () => {
 
   it('prefer Claude: all anthropic models come before other providers', () => {
     const chain = registry.getFallbackChain('standard', true, 'claude-sonnet-4.5');
-    const standardAnthropicCount = MODEL_CATALOG.filter(
-      m => m.tier === 'standard' && m.provider === 'anthropic'
-    ).length;
+    // Count anthropic standard models that are actually in the active chain
+    // (deprecated models like claude-sonnet-4 are in the catalog but excluded from chains)
+    const anthropicInChain = chain.filter((id) => {
+      const info = registry.getModelInfo(id);
+      return info?.provider === 'anthropic';
+    }).length;
 
-    // The first N models should all be anthropic where N = number of anthropic standard models
-    if (standardAnthropicCount > 0) {
-      const firstBatch = chain.slice(0, standardAnthropicCount);
+    // The first N models in the reordered chain should all be anthropic
+    if (anthropicInChain > 0) {
+      const firstBatch = chain.slice(0, anthropicInChain);
       for (const modelId of firstBatch) {
         const info = registry.getModelInfo(modelId);
         expect(info?.provider).toBe('anthropic');
@@ -260,8 +264,8 @@ describe('Model fallback — edge cases', () => {
 
   it('getNextFallback with empty attempted set returns second in chain', () => {
     const next = registry.getNextFallback('claude-opus-4.6', 'premium');
-    // With no attempted set, it should return the next in chain after current
-    expect(next).toBe('claude-opus-4.6-fast');
+    // Premium chain now leads with claude-opus-4.7; same-provider preference picks the newest opus first
+    expect(next).toBe('claude-opus-4.7');
   });
 
   it('getNextFallback for unknown model returns null', () => {

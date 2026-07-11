@@ -412,6 +412,7 @@ export async function runShell(): Promise<void> {
         charterPreference: parsed.modelPreference,
         taskType: 'code',
         agentRole: agentName,
+        detectHostSession: true,
       });
       debugLog('dispatchToAgent: model resolved for', agentName, `→ ${resolved.model} (source: ${resolved.source})`);
 

@@ -84,6 +84,7 @@ export class AgentLifecycleManager {
                     : undefined,
                 taskType,
                 agentRole: agentName,
+                detectHostSession: true,
             };
             const resolvedModel = resolveModel(modelOptions);
             // Step 4: Create session

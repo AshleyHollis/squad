@@ -578,17 +578,18 @@ For read-only queries, use the explore agent: `agent_type: "explore"` with `"You
 
 ### Per-Agent Model Selection
 
-Before spawning, resolve which model to use. **Full details in `.copilot/skills/model-selection/SKILL.md`** — the 5-layer hierarchy (config overrides → session directive → charter preference → task-aware auto → default), persistent preferences in `.squad/config.json`, fallback chains, and the valid models catalog all live there.
+Before spawning, resolve which model to use. **Full details in `.copilot/skills/model-selection/SKILL.md`** — the 6-layer hierarchy (config overrides → session directive → host session model → charter preference → task-aware auto → default), persistent preferences in `.squad/config.json`, fallback chains, and the valid models catalog all live there.
 
 **Coordinator quick reference:**
 
 1. **Layer 0** — `.squad/config.json` `agentModelOverrides.{name}` then `defaultModel` (persistent — survives sessions).
 2. **Layer 1** — User session directive ("use opus", "save costs"). Persists for the session.
-3. **Layer 2** — Agent charter `## Model` `Preferred` field (when not `auto`).
-4. **Layer 3** — Task-aware auto: code/prompts → standard tier; non-code (docs, triage, mechanical ops) → fast tier; visual/design → premium tier (vision required).
-5. **Layer 4** — Default: `claude-haiku-4.5` (cost wins in doubt unless code is being produced).
+3. **Layer 1.5** — Copilot CLI host session model: `$env:COPILOT_MODEL` → `$env:COPILOT_HOME/settings.json` → `~/.copilot/settings.json` `model` key. Inherits the user's CLI-level model pick automatically. Note: Copilot CLI does NOT expose in-session model picker changes to skills — only env var and settings.json are visible.
+4. **Layer 2** — Agent charter `## Model` `Preferred` field (when not `auto`).
+5. **Layer 3** — Task-aware auto: code/prompts → standard tier; non-code (docs, triage, mechanical ops) → fast tier; visual/design → premium tier (vision required).
+6. **Layer 4** — Default: `claude-haiku-4.5` (cost wins in doubt unless code is being produced).
 
-First match wins. **Complexity bumps** (apply at most one): architecture/reviewer/security → premium; typo/rename/boilerplate → fast; large refactor → code specialist (`gpt-5.2-codex`); review with second perspective → analytical diversity (`gemini-3-pro-preview`).
+First match wins. **Complexity bumps** (apply at most one): architecture/reviewer/security → premium; typo/rename/boilerplate → fast; large refactor → code specialist (`gpt-5.3-codex`, the LTS codex line); review with second perspective → analytical diversity (`gemini-3-pro-preview`).
 
 **Spawn output format** — show the resolved model in the launch acknowledgment:
 
