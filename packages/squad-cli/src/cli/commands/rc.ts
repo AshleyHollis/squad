@@ -6,9 +6,12 @@
  */
 
 import path from 'node:path';
-import fs from 'node:fs';
+// createReadStream retained — streaming not in StorageProvider scope
+import { createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { RemoteBridge } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, RemoteBridge } from '@bradygaster/squad-sdk';
+
+const storage = new FSStorageProvider();
 import type { RemoteBridgeConfig } from '@bradygaster/squad-sdk';
 import {
   isDevtunnelAvailable,
@@ -36,9 +39,9 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
   const machine = getMachineId();
 
   // Resolve squad directory
-  const squadDir = fs.existsSync(path.join(cwd, '.squad'))
+  const squadDir = storage.existsSync(path.join(cwd, '.squad'))
     ? path.join(cwd, '.squad')
-    : fs.existsSync(path.join(cwd, '.ai-team'))
+    : storage.existsSync(path.join(cwd, '.ai-team'))
       ? path.join(cwd, '.ai-team')
       : '';
 
@@ -52,21 +55,13 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
   const agents: Array<{name: string; role: string}> = [];
   if (squadDir) {
     try {
-      const teamMd = fs.readFileSync(path.join(squadDir, 'team.md'), 'utf-8');
-      // Find ## Members section, then parse the markdown table rows
-      const lines = teamMd.split('\n');
-      let inMembers = false;
-      for (const line of lines) {
-        if (/^##\s+Members/.test(line)) { inMembers = true; continue; }
-        if (inMembers && /^##\s/.test(line)) break; // next section
-        if (!inMembers || !line.startsWith('|')) continue;
+      const teamMd = storage.readSync(path.join(squadDir, 'team.md')) ?? '';
+      const memberLines = teamMd.split('\n').filter(l => l.startsWith('|') && l.includes('Active'));
+      for (const line of memberLines) {
         const cols = line.split('|').map(c => c.trim()).filter(Boolean);
-        // Skip header row and separator row (e.g. | --- | --- |)
-        if (cols.length < 2 || cols[0] === 'Name' || /^[-:]+$/.test(cols[0]!)) continue;
-        // Skip inactive/retired agents
-        const hasInactiveStatus = cols.some(c => c === 'Inactive' || c === 'Retired');
-        if (hasInactiveStatus) continue;
-        agents.push({ name: cols[0]!, role: cols[1]! });
+        if (cols.length >= 2 && cols[0] !== 'Name') {
+          agents.push({ name: cols[0]!, role: cols[1]! });
+        }
       }
       console.log(`  ${GREEN}✓${RESET} Loaded ${agents.length} agents from team.md\n`);
     } catch {
@@ -142,11 +137,11 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
 
     // #2: EISDIR guard — check if path is a directory before createReadStream
     try {
-      const stat = fs.statSync(filePath);
-      if (stat.isDirectory()) {
+      const stat = storage.statSync(filePath);
+      if (stat?.isDirectory) {
         filePath = path.join(filePath, 'index.html');
-        if (!fs.existsSync(filePath)) { res.writeHead(404); res.end(); return; }
-      }
+        if (!storage.existsSync(filePath)) { res.writeHead(404); res.end(); return; }
+      } else if (!stat) { res.writeHead(404); res.end(); return; }
     } catch { res.writeHead(404); res.end(); return; }
 
     const ext = path.extname(filePath);
@@ -168,14 +163,13 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
       'Cache-Control': 'no-store',
     });
     // #8: Handle createReadStream errors
-    const stream = fs.createReadStream(filePath);
+    const stream = createReadStream(filePath);
     stream.on('error', () => { if (!res.headersSent) { res.writeHead(500); } res.end(); });
     stream.pipe(res);
   });
 
   const actualPort = await bridge.start();
-  const token = bridge.getSessionToken();
-  const localUrl = `http://localhost:${actualPort}?token=${token}`;
+  const localUrl = `http://localhost:${actualPort}`;
 
   // Initialize agent roster in bridge
   const allAgents = copilotReady
@@ -193,37 +187,14 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
   // Try to find copilot in common locations, fall back to PATH
   let copilotCmd = 'copilot';
   
-  // On Windows, try known install locations in order of preference
+  // On Windows, try the global npm location first
   if (process.platform === 'win32') {
-    const candidates: string[] = [
-      // Global npm install
-      path.join('C:', 'ProgramData', 'global-npm', 'node_modules', '@github', 'copilot',
-        'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe'),
-    ];
-
-    // WinGet install (dynamic path with package hash)
-    const wingetBase = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Packages');
-    if (fs.existsSync(wingetBase)) {
-      try {
-        const dirs = fs.readdirSync(wingetBase).filter(d => d.startsWith('GitHub.Copilot_'));
-        for (const dir of dirs) {
-          candidates.push(path.join(wingetBase, dir, 'copilot.exe'));
-        }
-      } catch { /* ignore */ }
-    }
-
-    // Resolve from PATH using where.exe
-    try {
-      const { execSync } = await import('node:child_process');
-      const wherePath = execSync('where copilot', { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim().split('\n')[0]!.trim();
-      if (wherePath) candidates.push(wherePath);
-    } catch { /* not in PATH */ }
-
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        copilotCmd = candidate;
-        break;
-      }
+    const winPath = path.join(
+      'C:', 'ProgramData', 'global-npm', 'node_modules', '@github', 'copilot',
+      'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe'
+    );
+    if (storage.existsSync(winPath)) {
+      copilotCmd = winPath;
     }
   }
 
@@ -283,14 +254,13 @@ export async function runRC(cwd: string, options: RCOptions): Promise<void> {
       console.log(`  ${DIM}Creating tunnel...${RESET}`);
       try {
         const tunnel = await createTunnel(actualPort, { repo, branch, machine });
-        const tunnelWithToken = `${tunnel.url}?token=${token}`;
-        console.log(`  ${GREEN}✓${RESET} Tunnel active: ${BOLD}${tunnelWithToken}${RESET}\n`);
+        console.log(`  ${GREEN}✓${RESET} Tunnel active: ${BOLD}${tunnel.url}${RESET}\n`);
 
         // Show QR code
         try {
           // @ts-ignore - no type declarations for qrcode-terminal
           const qrcode = (await import('qrcode-terminal')) as any;
-          qrcode.default.generate(tunnelWithToken, { small: true }, (code: string) => {
+          qrcode.default.generate(tunnel.url, { small: true }, (code: string) => {
             console.log(code);
           });
         } catch {

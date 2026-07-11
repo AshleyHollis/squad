@@ -334,6 +334,8 @@ if (cmd === 'watch') {
 
   const content = fs.readFileSync(teamMd, 'utf8');
 
+  function slugify(t) { return t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+
   // Parse members from roster
   function parseMembers(text) {
     const lines = text.split('\n');
@@ -345,7 +347,7 @@ if (cmd === 'watch') {
       if (inMembersTable && line.startsWith('|') && !line.includes('---') && !line.includes('Name')) {
         const cells = line.split('|').map(c => c.trim()).filter(Boolean);
         if (cells.length >= 2 && !['Scribe', 'Ralph'].includes(cells[0])) {
-          members.push({ name: cells[0], role: cells[1], label: `squad:${cells[0].toLowerCase()}` });
+          members.push({ name: cells[0], role: cells[1], label: `squad:${slugify(cells[0])}` });
         }
       }
     }
@@ -1087,6 +1089,15 @@ if (cmd === 'export') {
     skills: []
   };
 
+  // Read top-level squad files (decisions.md, team.md)
+  const decisionsMd = path.join(dest, '.ai-team', 'decisions.md');
+  if (fs.existsSync(decisionsMd)) {
+    manifest.decisions = fs.readFileSync(decisionsMd, 'utf8');
+  }
+  if (fs.existsSync(teamMd)) {
+    manifest.team = fs.readFileSync(teamMd, 'utf8');
+  }
+
   // Read casting state
   const castingDir = path.join(dest, '.ai-team', 'casting');
   for (const file of ['registry.json', 'policy.json', 'history.json']) {
@@ -1121,10 +1132,12 @@ if (cmd === 'export') {
 
   // Read skills
   const skillsDir = path.join(dest, '.ai-team', 'skills');
+  const copilotSkillsDir = path.join(dest, '.copilot', 'skills');
+  const skillsDirs = [skillsDir, copilotSkillsDir].filter(d => fs.existsSync(d));
   try {
-    if (fs.existsSync(skillsDir)) {
-      for (const entry of fs.readdirSync(skillsDir)) {
-        const skillFile = path.join(skillsDir, entry, 'SKILL.md');
+    for (const sDir of skillsDirs) {
+      for (const entry of fs.readdirSync(sDir)) {
+        const skillFile = path.join(sDir, entry, 'SKILL.md');
         if (fs.existsSync(skillFile)) {
           manifest.skills.push(fs.readFileSync(skillFile, 'utf8'));
         }
@@ -1148,7 +1161,7 @@ if (cmd === 'export') {
 
   const displayPath = path.relative(dest, outPath) || path.basename(outPath);
   console.log(`${GREEN}✓${RESET} Exported squad to ${displayPath}`);
-  console.log(`${DIM}⚠ Review agent histories before sharing — they may contain project-specific information${RESET}`);
+  console.log(`${DIM}⚠ Review agent histories, decisions, and team content before sharing — they may contain project-specific information${RESET}`);
   process.exit(0);
 }
 
@@ -1205,9 +1218,17 @@ if (cmd === 'import') {
   fs.mkdirSync(path.join(aiTeamDir, 'log'), { recursive: true });
   fs.mkdirSync(path.join(aiTeamDir, 'skills'), { recursive: true });
 
-  // Write empty project-specific files
-  fs.writeFileSync(path.join(aiTeamDir, 'decisions.md'), '');
-  fs.writeFileSync(path.join(aiTeamDir, 'team.md'), '');
+  // Validate optional string fields
+  if (manifest.decisions !== undefined && typeof manifest.decisions !== 'string') {
+    fatal('Invalid export file: "decisions" field must be a string');
+  }
+  if (manifest.team !== undefined && typeof manifest.team !== 'string') {
+    fatal('Invalid export file: "team" field must be a string');
+  }
+
+  // Write project-specific files from manifest (fall back to empty if not present)
+  fs.writeFileSync(path.join(aiTeamDir, 'decisions.md'), manifest.decisions || '');
+  fs.writeFileSync(path.join(aiTeamDir, 'team.md'), manifest.team || '');
 
   // Write casting state
   for (const [key, value] of Object.entries(manifest.casting)) {
@@ -1238,11 +1259,34 @@ if (cmd === 'import') {
     fs.writeFileSync(path.join(agentDir, 'history.md'), historyContent);
   }
 
-  // Write skills
-  for (const skillContent of manifest.skills) {
+  // Write skills to .copilot/skills/ (the canonical location)
+  const copilotSkillsImportDir = path.join(dest, '.copilot', 'skills');
+  const importedSkills = manifest.skills.map((skillContent, index) => {
     const nameMatch = skillContent.match(/^name:\s*["']?(.+?)["']?\s*$/m);
-    const skillName = nameMatch ? nameMatch[1].trim().toLowerCase().replace(/\s+/g, '-') : `skill-${manifest.skills.indexOf(skillContent)}`;
-    const skillDir = path.join(aiTeamDir, 'skills', skillName);
+    const skillName = nameMatch
+      ? nameMatch[1].trim().toLowerCase().replace(/\s+/g, '-')
+      : `skill-${index}`;
+    return { skillContent, skillName };
+  });
+
+  if (fs.existsSync(copilotSkillsImportDir)) {
+    if (hasForce) {
+      const archivedSkillsDir = path.join(dest, '.copilot', `skills.backup.${Date.now()}`);
+      fs.renameSync(copilotSkillsImportDir, archivedSkillsDir);
+    } else {
+      const collidingSkills = importedSkills
+        .map(({ skillName }) => skillName)
+        .filter((skillName) => fs.existsSync(path.join(copilotSkillsImportDir, skillName)));
+
+      if (collidingSkills.length > 0) {
+        fatal(`Import would overwrite existing Copilot skills: ${collidingSkills.join(', ')}. Re-run with --force to replace the existing .copilot/skills directory.`);
+      }
+    }
+  }
+
+  fs.mkdirSync(copilotSkillsImportDir, { recursive: true });
+  for (const { skillContent, skillName } of importedSkills) {
+    const skillDir = path.join(copilotSkillsImportDir, skillName);
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(path.join(skillDir, 'SKILL.md'), skillContent);
   }
@@ -1469,7 +1513,8 @@ function readInstalledVersion(filePath) {
     if (!fs.existsSync(filePath)) return null;
     const content = fs.readFileSync(filePath, 'utf8');
     // Try to read from HTML comment first (new format)
-    const commentMatch = content.match(/<!-- version: ([0-9.]+(?:-[a-z]+)?) -->/);
+    // Accept pre-release suffixes with optional numeric tail (e.g. `0.10.0-insider.1`)
+    const commentMatch = content.match(/<!-- version: ([0-9.]+(?:-[a-z]+(?:\.[0-9]+)?)?) -->/);
     if (commentMatch) return commentMatch[1];
     // Fallback: try old frontmatter format for backward compatibility during upgrade
     const frontmatterMatch = content.match(/^version:\s*"([^"]+)"/m);
@@ -1951,9 +1996,11 @@ if (fs.existsSync(workflowsSrc) && fs.statSync(workflowsSrc).isDirectory()) {
     }
     console.log(`${GREEN}✓${RESET} ${BOLD}upgraded${RESET} squad workflow files (${workflowFiles.length} workflows)`);
   } else {
+    // During init, only copy framework workflows — CI/CD workflows are installed by upgrade
+    const initWorkflows = workflowFiles.filter(f => !PROJECT_TYPE_SENSITIVE_WORKFLOWS.has(f));
     fs.mkdirSync(workflowsDest, { recursive: true });
     let copied = 0;
-    for (const file of workflowFiles) {
+    for (const file of initWorkflows) {
       const destFile = path.join(workflowsDest, file);
       if (fs.existsSync(destFile)) {
         console.log(`${DIM}${file} already exists — skipping (run 'upgrade' to update)${RESET}`);

@@ -7,7 +7,7 @@
  * @module adapter/client
  */
 
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 import { trace, SpanStatusCode } from '../runtime/otel-api.js';
 import { recordSessionCreated, recordSessionClosed, recordSessionError, recordTokenUsage } from '../runtime/otel-metrics.js';
 import { estimateCost } from '../config/models.js';
@@ -304,18 +304,28 @@ export class SquadClient {
       eventBus: options.eventBus,
     };
 
+    // Build a RuntimeConnection from the legacy Squad options.
+    // The new CopilotClientOptions uses `connection` instead of the old
+    // cliPath/cliArgs/port/useStdio/cliUrl fields (removed in copilot-sdk 1.0.4).
+    const connection = this.options.cliUrl
+      ? RuntimeConnection.forUri(this.options.cliUrl)
+      : this.options.useStdio
+        ? RuntimeConnection.forStdio({
+            path: this.options.cliPath,
+            args: this.options.cliArgs.length > 0 ? this.options.cliArgs : undefined,
+          })
+        : RuntimeConnection.forTcp({
+            port: this.options.port || undefined,
+            path: this.options.cliPath,
+            args: this.options.cliArgs.length > 0 ? this.options.cliArgs : undefined,
+          });
+
     this.client = new CopilotClient({
-      cliPath: this.options.cliPath,
-      cliArgs: this.options.cliArgs,
-      cwd: this.options.cwd,
-      port: this.options.port,
-      useStdio: this.options.useStdio,
-      cliUrl: this.options.cliUrl,
+      connection,
+      workingDirectory: this.options.cwd,
       logLevel: this.options.logLevel,
-      autoStart: false, // We manage connection lifecycle
-      autoRestart: false, // We handle reconnection ourselves
       env: this.options.env,
-      githubToken: this.options.githubToken,
+      gitHubToken: this.options.githubToken,
       useLoggedInUser: this.options.useLoggedInUser,
     });
   }
@@ -468,8 +478,24 @@ export class SquadClient {
       }
 
       try {
+        // Normalize legacy 'approved' permission kind → 'approve-once' before forwarding to SDK
+        const normalizedConfig: SquadSessionConfig = config.onPermissionRequest
+          ? {
+              ...config,
+              onPermissionRequest: async (
+                req: Parameters<NonNullable<SquadSessionConfig['onPermissionRequest']>>[0],
+                inv: Parameters<NonNullable<SquadSessionConfig['onPermissionRequest']>>[1],
+              ) => {
+                const result = await config.onPermissionRequest!(req, inv);
+                if (result.kind === 'approved') {
+                  return { ...result, kind: 'approve-once' as const };
+                }
+                return result;
+              },
+            }
+          : config;
         // Cast config to handle SDK version differences in SessionConfig type
-        const session = await this.client.createSession(config as Parameters<typeof this.client.createSession>[0]);
+        const session = await this.client.createSession(normalizedConfig as unknown as Parameters<typeof this.client.createSession>[0]);
         const result = new CopilotSessionAdapter(session);
         if (result.sessionId) {
           span.setAttribute('session.id', result.sessionId);
@@ -505,7 +531,7 @@ export class SquadClient {
         if (msg.includes('onPermissionRequest')) {
           throw new Error(
             'Session creation failed: an onPermissionRequest handler is required. ' +
-            'Pass { onPermissionRequest: () => ({ kind: "approved" }) } in your session config ' +
+            'Pass { onPermissionRequest: () => ({ kind: "approve-once" }) } in your session config ' +
             'to approve all permissions, or provide a custom handler.'
           );
         }
@@ -546,7 +572,7 @@ export class SquadClient {
 
       try {
         // Cast config to handle SDK version differences in ResumeSessionConfig type
-        const session = await this.client.resumeSession(sessionId, config as Parameters<typeof this.client.resumeSession>[1]);
+        const session = await this.client.resumeSession(sessionId, config as unknown as Parameters<typeof this.client.resumeSession>[1]);
         return new CopilotSessionAdapter(session);
       } catch (error) {
         if (this.shouldAttemptReconnect(error)) {
@@ -655,7 +681,7 @@ export class SquadClient {
   /**
    * Send a ping to verify connectivity.
    */
-  async ping(message?: string): Promise<{ message: string; timestamp: number; protocolVersion?: number }> {
+  async ping(message?: string): Promise<{ message: string; timestamp: string; protocolVersion?: number }> {
     if (!this.isConnected()) {
       throw new Error("Client not connected");
     }
@@ -930,9 +956,9 @@ export class SquadClient {
     handler?: (event: SquadClientEvent) => void
   ): () => void {
     if (typeof eventTypeOrHandler === "string" && handler) {
-      return this.client.on(eventTypeOrHandler, handler);
+      return this.client.onLifecycle(eventTypeOrHandler, handler as any);
     } else {
-      return this.client.on(eventTypeOrHandler as SquadClientEventHandler);
+      return this.client.onLifecycle(eventTypeOrHandler as any);
     }
   }
 
