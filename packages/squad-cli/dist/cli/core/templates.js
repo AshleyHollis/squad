@@ -4,7 +4,8 @@
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
+const storage = new FSStorageProvider();
 /**
  * Template manifest — all files that init copies.
  *
@@ -21,6 +22,9 @@ export const TEMPLATE_MANIFEST = [
         description: 'Squad coordinator agent prompt',
     },
     // Casting system (squad-owned, overwrite on upgrade)
+    // NOTE: These JSON files are read at runtime by the SDK and many agent
+    // skills via their flat `.squad/casting-*.json` paths — do NOT route into
+    // a subdirectory without coordinated updates across the SDK + skill docs.
     {
         source: 'casting-history.json',
         destination: 'casting-history.json',
@@ -39,82 +43,108 @@ export const TEMPLATE_MANIFEST = [
         overwriteOnUpgrade: true,
         description: 'Universe-based character registry',
     },
-    // Template files (squad-owned, overwrite on upgrade)
+    // Template files (squad-owned, overwrite on upgrade) — routed to
+    // .squad/templates/ so upgrade doesn't dump ~20 generic *.md docs
+    // into the .squad/ root.
     {
         source: 'charter.md',
-        destination: 'charter.md',
+        destination: 'templates/charter.md',
         overwriteOnUpgrade: true,
         description: 'Agent charter template',
     },
     {
         source: 'constraint-tracking.md',
-        destination: 'constraint-tracking.md',
+        destination: 'templates/constraint-tracking.md',
         overwriteOnUpgrade: true,
         description: 'Constraint tracking template',
     },
     {
         source: 'copilot-instructions.md',
-        destination: 'copilot-instructions.md',
+        destination: 'templates/copilot-instructions.md',
         overwriteOnUpgrade: true,
         description: 'Copilot instructions template',
     },
     {
         source: 'history.md',
-        destination: 'history.md',
+        destination: 'templates/history.md',
         overwriteOnUpgrade: true,
         description: 'Agent history template',
     },
     {
         source: 'mcp-config.md',
-        destination: 'mcp-config.md',
+        destination: 'templates/mcp-config.md',
         overwriteOnUpgrade: true,
         description: 'MCP configuration template',
     },
     {
         source: 'multi-agent-format.md',
-        destination: 'multi-agent-format.md',
+        destination: 'templates/multi-agent-format.md',
         overwriteOnUpgrade: true,
         description: 'Multi-agent format specification',
     },
     {
         source: 'orchestration-log.md',
-        destination: 'orchestration-log.md',
+        destination: 'templates/orchestration-log.md',
         overwriteOnUpgrade: true,
         description: 'Orchestration log template',
     },
     {
         source: 'plugin-marketplace.md',
-        destination: 'plugin-marketplace.md',
+        destination: 'templates/plugin-marketplace.md',
         overwriteOnUpgrade: true,
         description: 'Plugin marketplace template',
     },
     {
         source: 'raw-agent-output.md',
-        destination: 'raw-agent-output.md',
+        destination: 'templates/raw-agent-output.md',
         overwriteOnUpgrade: true,
         description: 'Raw agent output template',
     },
     {
         source: 'roster.md',
-        destination: 'roster.md',
+        destination: 'templates/roster.md',
         overwriteOnUpgrade: true,
         description: 'Team roster template',
     },
     {
         source: 'run-output.md',
-        destination: 'run-output.md',
+        destination: 'templates/run-output.md',
         overwriteOnUpgrade: true,
         description: 'Run output template',
     },
     {
         source: 'scribe-charter.md',
-        destination: 'scribe-charter.md',
+        destination: 'templates/scribe-charter.md',
         overwriteOnUpgrade: true,
         description: 'Scribe charter template',
     },
     {
+        source: 'Rai-charter.md',
+        destination: 'templates/Rai-charter.md',
+        overwriteOnUpgrade: true,
+        description: 'Rai RAI reviewer charter template',
+    },
+    {
+        source: 'rai-policy.md',
+        destination: 'templates/rai-policy.md',
+        overwriteOnUpgrade: true,
+        description: 'Default RAI policy template',
+    },
+    {
+        source: 'fact-checker-charter.md',
+        destination: 'templates/fact-checker-charter.md',
+        overwriteOnUpgrade: true,
+        description: 'Fact checker charter template',
+    },
+    {
+        source: 'fact-checker-policy.md',
+        destination: 'templates/fact-checker-policy.md',
+        overwriteOnUpgrade: true,
+        description: 'Fact checker policy template (verification + DA methodology)',
+    },
+    {
         source: 'skill.md',
-        destination: 'skill.md',
+        destination: 'templates/skill.md',
         overwriteOnUpgrade: true,
         description: 'Skill definition template',
     },
@@ -147,52 +177,148 @@ export const TEMPLATE_MANIFEST = [
     // Issue lifecycle (squad-owned)
     {
         source: 'issue-lifecycle.md',
-        destination: 'issue-lifecycle.md',
+        destination: 'templates/issue-lifecycle.md',
         overwriteOnUpgrade: true,
         description: 'Issue lifecycle process template',
     },
     // Skills subdirectory (squad-owned)
     {
         source: 'skills/squad-conventions/SKILL.md',
-        destination: '../.copilot/skills/squad-conventions/SKILL.md',
+        destination: '../.github/skills/squad-conventions/SKILL.md',
         overwriteOnUpgrade: true,
         description: 'Squad conventions skill definition',
     },
-    // Spec sub-agent charters — live agent installs (squad-owned, system agents).
-    // These are required by the Phase Routing logic in squad.agent.md.template.
-    // Materialized to .squad/agents/{name}/charter.md so the coordinator can dispatch
-    // to spec-constitution, spec-prd, spec-feature, spec-index by name.
-    // See docs/ralph-specum/devsquad-mapping.md for the four-sub-agent split rationale.
     {
-        source: 'agents/spec-constitution/charter.md',
-        destination: 'agents/spec-constitution/charter.md',
+        source: 'skills/error-recovery/SKILL.md',
+        destination: '../.github/skills/error-recovery/SKILL.md',
         overwriteOnUpgrade: true,
-        description: 'Spec-Constitution sub-agent charter',
+        description: 'Graceful error recovery patterns',
     },
     {
-        source: 'agents/spec-prd/charter.md',
-        destination: 'agents/spec-prd/charter.md',
+        source: 'skills/secret-handling/SKILL.md',
+        destination: '../.github/skills/secret-handling/SKILL.md',
         overwriteOnUpgrade: true,
-        description: 'Spec-PRD sub-agent charter',
+        description: 'Secrets management and credential safety',
     },
     {
-        source: 'agents/spec-feature/charter.md',
-        destination: 'agents/spec-feature/charter.md',
+        source: 'skills/git-workflow/SKILL.md',
+        destination: '../.github/skills/git-workflow/SKILL.md',
         overwriteOnUpgrade: true,
-        description: 'Spec-Feature sub-agent charter',
+        description: 'Git workflow conventions and branch management',
     },
     {
-        source: 'agents/spec-index/charter.md',
-        destination: 'agents/spec-index/charter.md',
+        source: 'skills/session-recovery/SKILL.md',
+        destination: '../.github/skills/session-recovery/SKILL.md',
         overwriteOnUpgrade: true,
-        description: 'Spec-Index sub-agent charter',
+        description: 'Session checkpoint and recovery patterns',
     },
-    // Spec family index (router) — replaces the original monolithic Spec charter
     {
-        source: 'agents/spec/charter.md',
-        destination: 'agents/spec/charter.md',
+        source: 'skills/reviewer-protocol/SKILL.md',
+        destination: '../.github/skills/reviewer-protocol/SKILL.md',
         overwriteOnUpgrade: true,
-        description: 'Spec family index (routes to the four sub-agents)',
+        description: 'Code review protocol and reviewer gate patterns',
+    },
+    {
+        source: 'skills/test-discipline/SKILL.md',
+        destination: '../.github/skills/test-discipline/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Test-first discipline and coverage expectations',
+    },
+    {
+        source: 'skills/agent-collaboration/SKILL.md',
+        destination: '../.github/skills/agent-collaboration/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Multi-agent collaboration and handoff patterns',
+    },
+    {
+        source: 'skills/squad/SKILL.md',
+        destination: '../.github/skills/squad/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Squad command catalog — invokable via /squad slash command',
+    },
+    {
+        source: 'skills/squad-version-check/SKILL.md',
+        destination: '../.github/skills/squad-version-check/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Squad CLI internals — version stamping & upgrade mechanics',
+    },
+    {
+        source: 'skills/squad-help/SKILL.md',
+        destination: '../.github/skills/squad-help/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'How to actually use Squad — agent vs skill vs slash command (#1297 redirect)',
+    },
+    {
+        source: 'skills/cross-squad-communication/SKILL.md',
+        destination: '../.github/skills/cross-squad-communication/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Cross-squad delegation — calling another squad as a sub-agent',
+    },
+    {
+        source: 'skills/tiered-memory/SKILL.md',
+        destination: '../.github/skills/tiered-memory/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Tiered-memory access patterns (hot/cold/wiki)',
+    },
+    {
+        source: 'skills/iterative-retrieval/SKILL.md',
+        destination: '../.github/skills/iterative-retrieval/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Iterative retrieval for long-running squad work',
+    },
+    {
+        source: 'skills/reflect/SKILL.md',
+        destination: '../.github/skills/reflect/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Reflection skill for capturing session learnings',
+    },
+    {
+        source: 'skills/cross-squad/SKILL.md',
+        destination: '../.github/skills/cross-squad/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Cross-squad discovery — finding peer squads via registry/upstream',
+    },
+    {
+        source: 'skills/coordinator-source-of-truth/SKILL.md',
+        destination: '../.github/skills/coordinator-source-of-truth/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Squad file-by-file source-of-truth hierarchy (extracted from squad.agent.md, #1308)',
+    },
+    {
+        source: 'skills/coordinator-response-mode/SKILL.md',
+        destination: '../.github/skills/coordinator-response-mode/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Response Mode Selection (Direct/Lightweight/Standard/Full) — full decision table + Lightweight spawn template',
+    },
+    {
+        source: 'skills/coordinator-init-mode/SKILL.md',
+        destination: '../.github/skills/coordinator-init-mode/SKILL.md',
+        overwriteOnUpgrade: true,
+        description: 'Init Mode two-phase protocol — propose team (Phase 1) then create .squad/ scaffolding (Phase 2)',
+    },
+    ...[
+        'squad-prd',
+        'squad-feature',
+        'plain-language-interview',
+        'architecture-design',
+        'feature-design',
+        'feature-state-tracking',
+        'roadmap-planning',
+        'task-decomposition-format',
+        'task-workflow-selection',
+        'worktree-lifecycle',
+    ].map((name) => ({
+        source: `skills/${name}/SKILL.md`,
+        destination: `../.github/skills/${name}/SKILL.md`,
+        overwriteOnUpgrade: true,
+        description: `Squad ${name} workflow skill`,
+    })),
+    // Session init reference (squad-owned, coordinator reads at session start)
+    {
+        source: 'session-init-reference.md',
+        destination: 'templates/session-init-reference.md',
+        overwriteOnUpgrade: true,
+        description: 'Session init reference — coordinator procedures run at session start',
     },
     // Workflows (squad-owned, overwrite on upgrade)
     {
@@ -272,7 +398,7 @@ export function getTemplatesDir() {
     let dir = dirname(currentFile);
     for (let i = 0; i < 6; i++) {
         const candidate = join(dir, 'templates');
-        if (existsSync(candidate))
+        if (storage.existsSync(join(candidate, 'squad.agent.md.template')))
             return candidate;
         const parent = dirname(dir);
         if (parent === dir)

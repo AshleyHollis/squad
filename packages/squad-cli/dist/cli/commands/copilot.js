@@ -2,8 +2,9 @@
  * Copilot agent CLI command — add/remove/auto-assign
  * Port from beta index.js lines 598-713
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
+const storage = new FSStorageProvider();
 import { success, BOLD, RESET, DIM } from '../core/output.js';
 import { detectSquadDir } from '../core/detect-squad-dir.js';
 import { readTeamMd, writeTeamMd, hasCopilot, insertCopilotSection, removeCopilotSection, setAutoAssign } from '../core/team-md.js';
@@ -14,7 +15,7 @@ export async function runCopilot(dest, flags) {
     const squadDirInfo = detectSquadDir(dest);
     const squadDir = squadDirInfo.path;
     // Ensure squad directory exists
-    if (!fs.existsSync(squadDir)) {
+    if (!storage.existsSync(squadDir)) {
         throw new Error('No squad found — run init first, then add the copilot agent.');
     }
     let content = readTeamMd(squadDir);
@@ -31,8 +32,8 @@ export async function runCopilot(dest, flags) {
         success('Removed @copilot from the team roster');
         // Remove copilot-instructions.md
         const instructionsDest = path.join(dest, '.github', 'copilot-instructions.md');
-        if (fs.existsSync(instructionsDest)) {
-            fs.unlinkSync(instructionsDest);
+        if (storage.existsSync(instructionsDest)) {
+            storage.deleteSync(instructionsDest);
             success('Removed .github/copilot-instructions.md');
         }
         return;
@@ -65,9 +66,9 @@ export async function runCopilot(dest, flags) {
     const templatesSrc = path.resolve(path.dirname(currentFilePath), '..', '..', '..', 'templates');
     const instructionsSrc = path.join(templatesSrc, 'copilot-instructions.md');
     const instructionsDest = path.join(dest, '.github', 'copilot-instructions.md');
-    if (fs.existsSync(instructionsSrc)) {
-        fs.mkdirSync(path.dirname(instructionsDest), { recursive: true });
-        fs.copyFileSync(instructionsSrc, instructionsDest);
+    if (storage.existsSync(instructionsSrc)) {
+        storage.mkdirSync(path.dirname(instructionsDest), { recursive: true });
+        storage.copySync(instructionsSrc, instructionsDest);
         success('.github/copilot-instructions.md');
     }
     // Output guidance

@@ -20,6 +20,7 @@ import { ENGINEERING_ROLE_IDS } from '../roles/catalog.js';
 import { getRoleById } from '../roles/index.js';
 import { ensureMemoryGovernanceDefaults } from '../memory/index.js';
 import { addSquadStateGitignoreBlock, removeSquadStateGitignoreBlock } from './gitignore-state.js';
+import type { AgentClient } from './schema.js';
 
 // ============================================================================
 // Manifest-Curated Skills (must stay in sync with TEMPLATE_MANIFEST in CLI)
@@ -54,6 +55,16 @@ export const MANIFEST_SKILL_NAMES = [
   'coordinator-source-of-truth',
   'coordinator-response-mode',
   'coordinator-init-mode',
+  'squad-prd',
+  'squad-feature',
+  'plain-language-interview',
+  'architecture-design',
+  'feature-design',
+  'feature-state-tracking',
+  'roadmap-planning',
+  'task-decomposition-format',
+  'task-workflow-selection',
+  'worktree-lifecycle',
 ] as const;
 
 // ============================================================================
@@ -175,6 +186,8 @@ export interface InitOptions {
    * When 'local' (or undefined), removes the marker block if present.
    */
   stateBackend?: 'local' | 'orphan' | 'two-layer' | 'external' | string;
+  /** Prompt-native client artifacts to install. Defaults to Copilot for compatibility. */
+  clients?: AgentClient[];
 }
 
 /**
@@ -780,6 +793,8 @@ export async function initSquad(options: InitOptions, storage: StorageProvider =
     projectType = 'unknown',
     version = '0.0.0',
   } = options;
+  const clients = options.clients ?? ['copilot'];
+  const includeCopilotClient = clients.includes('copilot');
 
   const createdFiles: string[] = [];
   const skippedFiles: string[] = [];
@@ -842,7 +857,7 @@ export async function initSquad(options: InitOptions, storage: StorageProvider =
     join(squadDir, 'decisions'),
     join(squadDir, 'decisions', 'inbox'),
     join(squadDir, 'memory'),
-    join(teamRoot, '.github', 'skills'),
+    ...(includeCopilotClient ? [join(teamRoot, '.github', 'skills')] : []),
     join(squadDir, 'plugins'),
     join(squadDir, 'identity'),
     join(squadDir, 'orchestration-log'),
@@ -1155,6 +1170,7 @@ All findings logged to \`.squad/fact-checker/audit-trail.md\` (append-only, succ
         if (seen.has(filename)) continue;
         seen.add(filename);
         candidates.push(join(templatesDir, filename));
+        candidates.push(join(templatesDir, 'agents', key, 'charter.md'));
       }
       for (const candidate of candidates) {
         if (storage.existsSync(candidate)) {
@@ -1306,7 +1322,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
   // -------------------------------------------------------------------------
 
   const skillsDir = join(teamRoot, '.github', 'skills');
-  if (templatesDir && storage.existsSync(join(templatesDir, 'skills'))) {
+  if (includeCopilotClient && templatesDir && storage.existsSync(join(templatesDir, 'skills'))) {
     const skillsSrc = join(templatesDir, 'skills');
     const existingSkills = storage.existsSync(skillsDir) ? storage.listSync(skillsDir) : [];
     if (existingSkills.length === 0) {
@@ -1444,7 +1460,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
   // -------------------------------------------------------------------------
 
   const agentFile = join(options.agentFileRoot ?? teamRoot, '.github', 'agents', 'squad.agent.md');
-  if (!storage.existsSync(agentFile) || !skipExisting) {
+  if (includeCopilotClient && (!storage.existsSync(agentFile) || !skipExisting)) {
     if (templatesDir && storage.existsSync(join(templatesDir, 'squad.agent.md.template'))) {
       let agentContent = storage.readSync(join(templatesDir, 'squad.agent.md.template')) ?? '';
       if (mcpConfigMode === 'agent-frontmatter') {
@@ -1456,7 +1472,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     } else {
       warnings.push(`squad.agent.md template not found (${join(templatesDir || '.squad/templates', 'squad.agent.md.template')}) — Copilot agent file was not created or not refreshed`);
     }
-  } else {
+  } else if (includeCopilotClient) {
     skippedFiles.push(toRelativePath(agentFile));
   }
 
@@ -1478,7 +1494,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
   // Copy workflows (optional) — skip for ADO repos
   // -------------------------------------------------------------------------
 
-  if (includeWorkflows && isGitHub && templatesDir && storage.existsSync(join(templatesDir, 'workflows'))) {
+  if (includeCopilotClient && includeWorkflows && isGitHub && templatesDir && storage.existsSync(join(templatesDir, 'workflows'))) {
     // In monorepo mode (agentFileRoot != teamRoot), skip workflow placement.
     // GitHub Actions only reads from <repo-root>/.github/workflows/ — placing
     // workflows in a subfolder has no effect. Multiple squads in one monorepo
@@ -1513,7 +1529,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
   // Create sample MCP config (optional)
   // -------------------------------------------------------------------------
 
-  if (mcpConfigMode === 'copilot-file') {
+  if (includeCopilotClient && mcpConfigMode === 'copilot-file') {
     const mcpConfigPath = join(teamRoot, '.copilot', 'mcp-config.json');
     if (!storage.existsSync(mcpConfigPath)) {
       const mcpSample = buildMcpConfigJson(mcpServers);

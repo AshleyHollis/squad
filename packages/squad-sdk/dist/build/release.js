@@ -5,8 +5,10 @@
  * @module build/release
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { parseConventionalCommit } from './versioning.js';
+const storage = new FSStorageProvider();
 // ============================================================================
 // Release creation
 // ============================================================================
@@ -21,14 +23,14 @@ export function computeSha256(data) {
  * Returns null if the file does not exist.
  */
 export function buildArtifact(name, filePath) {
-    if (!existsSync(filePath))
+    if (!storage.existsSync(filePath))
         return null;
-    const content = readFileSync(filePath);
-    const stat = statSync(filePath);
+    const content = readFileSync(filePath); // Buffer-based read for correct binary hashing
+    const size = storage.statSync(filePath)?.size ?? 0;
     return {
         name,
         path: filePath,
-        size: stat.size,
+        size,
         sha256: computeSha256(content),
     };
 }

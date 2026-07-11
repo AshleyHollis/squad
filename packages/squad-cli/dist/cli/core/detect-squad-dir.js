@@ -12,8 +12,7 @@ import path from 'node:path';
 export function resolveWorktreeMainCheckout(dir) {
     const gitPath = path.join(dir, '.git');
     try {
-        const stat = fs.statSync(gitPath);
-        if (stat.isDirectory())
+        if (fs.statSync(gitPath).isDirectory())
             return null;
         const content = fs.readFileSync(gitPath, 'utf-8').trim();
         const match = content.match(/^gitdir:\s*(.+)$/m);

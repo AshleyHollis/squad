@@ -12,4 +12,5 @@ export * from './migration.js';
 export * from './markdown-migration.js';
 export * from './legacy-fallback.js';
 export * from './feature-audit.js';
+export * from './gitignore-state.js';
 //# sourceMappingURL=index.d.ts.map

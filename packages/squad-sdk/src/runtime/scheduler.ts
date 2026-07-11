@@ -409,6 +409,26 @@ export function validateTaskRef(ref: string): void {
   }
 }
 
+/** Split a shell-free task reference while preserving quoted arguments and
+ * unquoted executable paths containing spaces (notably process.execPath on Windows). */
+function splitTaskRef(ref: string): { command: string; args: string[] } {
+  const tokens = Array.from(ref.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g), match => match[1] ?? match[2] ?? match[3] ?? '');
+  if (tokens.length === 0) throw new ScheduleValidationError('Task ref must contain a command');
+
+  // With shell:false callers occasionally provide an unquoted absolute path.
+  // Rejoin the shortest leading token sequence that resolves to a real file.
+  if (path.isAbsolute(tokens[0]!)) {
+    for (let end = 1; end <= tokens.length; end++) {
+      const candidate = tokens.slice(0, end).join(' ');
+      if (storage.existsSync(candidate) && !storage.isDirectorySync(candidate)) {
+        return { command: candidate, args: tokens.slice(end) };
+      }
+    }
+  }
+
+  return { command: tokens[0]!, args: tokens.slice(1) };
+}
+
 // ============================================================================
 // Task Execution
 // ============================================================================
@@ -487,9 +507,7 @@ export class LocalPollingProvider implements ScheduleProvider {
         // loop and OpenTelemetry exporters.
         try {
           validateTaskRef(entry.task.ref);
-          const argv = entry.task.ref.trim().split(/\s+/);
-          const command = argv[0]!;
-          const args = argv.slice(1);
+          const { command, args } = splitTaskRef(entry.task.ref.trim());
           const { stdout } = await execFileAsync(command, args, {
             encoding: 'utf8',
             timeout: SCRIPT_DEFAULT_TIMEOUT_MS,

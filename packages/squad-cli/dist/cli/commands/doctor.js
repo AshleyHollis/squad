@@ -9,23 +9,25 @@
  *
  * @module cli/commands/doctor
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
+import { resolveStateDir } from '../core/effective-squad-dir.js';
+import { parseAgentClientSelection, validateAgentClientArtifacts } from '../core/client-scaffolding.js';
+const storage = new FSStorageProvider();
 // ── helpers ─────────────────────────────────────────────────────────
 function fileExists(p) {
-    return fs.existsSync(p);
+    return storage.existsSync(p);
 }
 function isDirectory(p) {
-    try {
-        return fs.statSync(p).isDirectory();
-    }
-    catch {
-        return false;
-    }
+    return storage.isDirectorySync(p);
 }
 function tryReadJson(p) {
     try {
-        return JSON.parse(fs.readFileSync(p, 'utf8'));
+        const raw = storage.readSync(p);
+        if (!raw)
+            return undefined;
+        return JSON.parse(raw);
     }
     catch {
         return undefined;
@@ -122,7 +124,7 @@ function checkTeamMd(squadDir) {
     if (!fileExists(teamPath)) {
         return { name: 'team.md found with ## Members header', status: 'fail', message: 'file not found' };
     }
-    const content = fs.readFileSync(teamPath, 'utf8');
+    const content = storage.readSync(teamPath) ?? '';
     if (!content.includes('## Members')) {
         return { name: 'team.md found with ## Members header', status: 'warn', message: 'file exists but missing ## Members header' };
     }
@@ -143,8 +145,8 @@ function checkAgentsDir(squadDir) {
     }
     let count = 0;
     try {
-        for (const entry of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-            if (entry.isDirectory())
+        for (const entry of storage.listSync(agentsDir)) {
+            if (storage.isDirectorySync(path.join(agentsDir, entry)))
                 count++;
         }
     }
@@ -275,10 +277,20 @@ function checkVscodeJsonrpcExports(cwd) {
             message: 'missing exports field — run postinstall or reinstall (see #449)',
         };
     }
+    // Detect whether we're in a local dev context (node_modules exists) or global install
+    const hasNodeModules = isDirectory(path.join(cwd, 'node_modules'));
+    if (hasNodeModules) {
+        return {
+            name: 'vscode-jsonrpc exports field',
+            status: 'warn',
+            message: 'not found in node_modules — run npm install or check dependencies',
+        };
+    }
     return {
         name: 'vscode-jsonrpc exports field',
         status: 'warn',
-        message: 'vscode-jsonrpc not found in node_modules — expected for global CLI installs. For local development, run: npm install',
+        severity: 'info',
+        message: 'not found in node_modules (expected for global installs)',
     };
 }
 /**
@@ -294,7 +306,7 @@ function checkCopilotSdkSessionPatch(cwd) {
         if (!fileExists(sessionPath))
             continue;
         try {
-            const content = fs.readFileSync(sessionPath, 'utf8');
+            const content = storage.readSync(sessionPath) ?? '';
             if (/from\s+["']vscode-jsonrpc\/node["']/.test(content)) {
                 return {
                     name: 'copilot-sdk session.js ESM patch',
@@ -316,10 +328,20 @@ function checkCopilotSdkSessionPatch(cwd) {
             };
         }
     }
+    // Detect whether we're in a local dev context (node_modules exists) or global install
+    const hasNodeModules = isDirectory(path.join(cwd, 'node_modules'));
+    if (hasNodeModules) {
+        return {
+            name: 'copilot-sdk session.js ESM patch',
+            status: 'warn',
+            message: 'not found in node_modules — run npm install or check dependencies',
+        };
+    }
     return {
         name: 'copilot-sdk session.js ESM patch',
         status: 'warn',
-        message: '@github/copilot-sdk not found in node_modules — expected for global CLI installs. For local development, run: npm install',
+        severity: 'info',
+        message: 'not found in node_modules (expected for global installs)',
     };
 }
 function checkSquadAgentMd(cwd) {
@@ -332,7 +354,7 @@ function checkSquadAgentMd(cwd) {
         };
     }
     try {
-        const content = fs.readFileSync(agentMdPath, 'utf8');
+        const content = storage.readSync(agentMdPath) ?? '';
         if (content.trim().length === 0) {
             return {
                 name: '.github/agents/squad.agent.md',
@@ -354,15 +376,126 @@ function checkSquadAgentMd(cwd) {
         message: 'file present (Copilot agent discovery file)',
     };
 }
+// ── copilot CLI check ───────────────────────────────────────────────
+/**
+ * Check that the Copilot CLI is reachable (needed by watch capabilities).
+ * Tests `copilot --version` with shell:true for Windows compatibility.
+ */
+function checkCopilotCli() {
+    return new Promise((resolve) => {
+        execFile('copilot', ['--version'], { shell: true, timeout: 1500 }, (err) => {
+            if (err) {
+                resolve({
+                    name: 'Copilot CLI available',
+                    status: 'warn',
+                    message: "'copilot --version' failed — watch capabilities (monitor-teams, monitor-email, retro, decision-hygiene) require the Copilot CLI. " +
+                        "If you installed the GitHub CLI extension, ensure 'copilot' is also available on your PATH, or set --agent-cmd to override.",
+                });
+            }
+            else {
+                resolve({
+                    name: 'Copilot CLI available',
+                    status: 'pass',
+                    message: 'copilot CLI reachable',
+                });
+            }
+        });
+    });
+}
+// ── git sync hooks check ─────────────────────────────────────────────
+const SQUAD_SYNC_HOOK_MARKER = '# --- squad-sync-hook ---';
+const REQUIRED_SYNC_HOOKS = ['pre-push', 'post-merge', 'post-rewrite', 'post-checkout'];
+/**
+ * Check that squad git sync hooks are installed when the state backend requires them.
+ * Only runs for 'two-layer' and 'orphan' backends (which need hooks to push state branches).
+ * Returns undefined when the check is not applicable.
+ */
+export function checkGitSyncHooks(cwd, squadDir) {
+    const configPath = path.join(squadDir, 'config.json');
+    if (!fileExists(configPath))
+        return undefined;
+    const config = tryReadJson(configPath);
+    if (!config)
+        return undefined;
+    const stateBackend = config['stateBackend'];
+    if (stateBackend !== 'two-layer' && stateBackend !== 'orphan')
+        return undefined;
+    // Resolve the git hooks directory (respects core.hooksPath when configured)
+    let hooksDir;
+    try {
+        const customPath = execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+            cwd,
+            encoding: 'utf-8',
+            stdio: ['pipe', 'pipe', 'pipe'],
+        }).trim();
+        if (customPath) {
+            hooksDir = path.isAbsolute(customPath) ? customPath : path.resolve(cwd, customPath);
+        }
+        else {
+            throw new Error('empty hooksPath');
+        }
+    }
+    catch {
+        // core.hooksPath not configured — resolve via git rev-parse --git-dir
+        // This handles git worktrees correctly (unlike hardcoding .git/hooks)
+        try {
+            const gitDir = execFileSync('git', ['rev-parse', '--git-dir'], {
+                cwd,
+                encoding: 'utf-8',
+                stdio: ['pipe', 'pipe', 'pipe'],
+            }).trim();
+            hooksDir = path.resolve(cwd, gitDir, 'hooks');
+        }
+        catch {
+            hooksDir = path.join(cwd, '.git', 'hooks');
+        }
+    }
+    const missingHooks = [];
+    for (const hookName of REQUIRED_SYNC_HOOKS) {
+        const hookPath = path.join(hooksDir, hookName);
+        if (!fileExists(hookPath)) {
+            missingHooks.push(hookName);
+            continue;
+        }
+        try {
+            const content = storage.readSync(hookPath) ?? '';
+            if (!content.includes(SQUAD_SYNC_HOOK_MARKER)) {
+                missingHooks.push(hookName);
+            }
+        }
+        catch {
+            missingHooks.push(hookName);
+        }
+    }
+    if (missingHooks.length > 0) {
+        return {
+            name: 'git sync hooks installed',
+            status: 'fail',
+            message: `Missing squad sync hooks for '${stateBackend}' backend: ${missingHooks.join(', ')}. ` +
+                `Run 'squad install-hooks' to install them.`,
+        };
+    }
+    return {
+        name: 'git sync hooks installed',
+        status: 'pass',
+        message: `squad sync hooks present for '${stateBackend}' backend`,
+    };
+}
 // ── public API ──────────────────────────────────────────────────────
 /**
  * Run all doctor checks for the given working directory.
  * Returns an array of check results — never throws for check failures.
  */
-export async function runDoctor(cwd) {
+export async function runDoctor(cwd, clientOverride) {
     const resolvedCwd = cwd ?? process.cwd();
     const { mode, squadDir, teamRoot } = detectMode(resolvedCwd);
     const checks = [];
+    const config = tryReadJson(path.join(squadDir, 'config.json'));
+    const configured = config && typeof config === 'object' && Array.isArray(config['clients'])
+        ? parseAgentClientSelection(config['clients'])
+        : parseAgentClientSelection();
+    const clients = clientOverride ?? configured;
+    const includeCopilot = clients.includes('copilot');
     // 1. .squad/ directory
     checks.push(checkSquadDir(squadDir));
     // 2. config.json (if present)
@@ -379,22 +512,41 @@ export async function runDoctor(cwd) {
     }
     // 5–9 standard files (only if .squad/ exists)
     if (isDirectory(squadDir)) {
-        checks.push(checkTeamMd(squadDir));
-        checks.push(checkRoutingMd(squadDir));
-        checks.push(checkAgentsDir(squadDir));
-        checks.push(checkCastingRegistry(squadDir));
-        checks.push(checkDecisionsMd(squadDir));
+        // Resolve effective state dir for externalized files
+        const stateDir = resolveStateDir(squadDir);
+        checks.push(checkTeamMd(stateDir));
+        checks.push(checkRoutingMd(stateDir));
+        checks.push(checkAgentsDir(stateDir));
+        checks.push(checkCastingRegistry(stateDir));
+        checks.push(checkDecisionsMd(stateDir));
         const rateLimitCheck = checkRateLimitStatus(squadDir);
         if (rateLimitCheck)
             checks.push(rateLimitCheck);
+        // Hook presence check (only for two-layer / orphan backends)
+        const hookCheck = checkGitSyncHooks(resolvedCwd, squadDir);
+        if (hookCheck)
+            checks.push(hookCheck);
     }
-    // 10. Copilot agent discovery file (relative to cwd, not squadDir)
-    checks.push(checkSquadAgentMd(resolvedCwd));
+    if (includeCopilot)
+        checks.push(checkSquadAgentMd(resolvedCwd));
+    if (clients.includes('codex')) {
+        const issues = validateAgentClientArtifacts(resolvedCwd, ['codex']);
+        if (issues.length === 0) {
+            checks.push({ name: 'codex client scaffold', status: 'pass', message: 'required discovery artifacts are present' });
+        }
+        else {
+            checks.push(...issues.map(issue => ({ name: `codex: ${issue.artifact}`, status: 'fail', message: issue.message })));
+        }
+    }
     // 11. Node.js version (node:sqlite availability)
     checks.push(checkNodeVersion());
     // 11-12. ESM compatibility (Node 22/24+)
-    checks.push(checkVscodeJsonrpcExports(resolvedCwd));
-    checks.push(checkCopilotSdkSessionPatch(resolvedCwd));
+    if (includeCopilot) {
+        checks.push(checkVscodeJsonrpcExports(resolvedCwd));
+        checks.push(checkCopilotSdkSessionPatch(resolvedCwd));
+        // 13. Copilot CLI availability (needed by watch capabilities)
+        checks.push(await checkCopilotCli());
+    }
     return checks;
 }
 /**
@@ -418,20 +570,22 @@ export function printDoctorReport(checks, mode) {
     console.log('═══════════════\n');
     console.log(`Mode: ${mode}\n`);
     for (const c of checks) {
-        console.log(`${STATUS_ICON[c.status]}  ${c.name} — ${c.message}`);
+        const icon = c.severity === 'info' ? 'ℹ️' : STATUS_ICON[c.status];
+        console.log(`${icon}  ${c.name} — ${c.message}`);
     }
     const passed = checks.filter(c => c.status === 'pass').length;
     const failed = checks.filter(c => c.status === 'fail').length;
-    const warned = checks.filter(c => c.status === 'warn').length;
-    console.log(`\nSummary: ${passed} passed, ${failed} failed, ${warned} warnings\n`);
+    const warned = checks.filter(c => c.status === 'warn' && c.severity !== 'info').length;
+    const infos = checks.filter(c => c.severity === 'info').length;
+    console.log(`\nSummary: ${passed} passed, ${failed} failed, ${warned} warnings, ${infos} info\n`);
 }
 /**
  * CLI entry point — run doctor and print results.
  */
-export async function doctorCommand(cwd) {
+export async function doctorCommand(cwd, clients) {
     const resolvedCwd = cwd ?? process.cwd();
     const mode = getDoctorMode(resolvedCwd);
-    const checks = await runDoctor(resolvedCwd);
+    const checks = await runDoctor(resolvedCwd, clients);
     printDoctorReport(checks, mode);
 }
 //# sourceMappingURL=doctor.js.map

@@ -54,6 +54,39 @@ describe('squad init --sdk flag', () => {
     expect(existsSync(join(tempDir, '.github', 'agents', 'squad.agent.md'))).toBe(true);
   });
 
+  it('Codex-only init omits Copilot-only artifacts', async () => {
+    const options: InitOptions = {
+      teamRoot: tempDir,
+      projectName: 'codex-squad',
+      agents: [{ name: 'edie', role: 'Engineer' }],
+      configFormat: 'markdown',
+      clients: ['codex'],
+      includeMcpConfig: false,
+    };
+
+    await initSquad(options);
+
+    expect(existsSync(join(tempDir, '.squad'))).toBe(true);
+    expect(existsSync(join(tempDir, '.github', 'agents', 'squad.agent.md'))).toBe(false);
+    expect(existsSync(join(tempDir, '.github', 'skills'))).toBe(false);
+    expect(existsSync(join(tempDir, '.github', 'workflows'))).toBe(false);
+    expect(existsSync(join(tempDir, '.copilot', 'mcp-config.json'))).toBe(false);
+  });
+
+  it('uses the rich specification charter for built-in spec agents', async () => {
+    await initSquad({
+      teamRoot: tempDir,
+      projectName: 'spec-squad',
+      agents: [{ name: 'spec-prd', role: 'spec-prd' }],
+      configFormat: 'markdown',
+      clients: ['codex'],
+    });
+
+    const charter = await readFile(join(tempDir, '.squad', 'agents', 'spec-prd', 'charter.md'), 'utf8');
+    expect(charter).toContain('Product Vision Engineer');
+    expect(charter).toContain('do NOT auto-generate without interviewing');
+  });
+
   it('init --sdk creates squad.config.ts with defineSquad() syntax', async () => {
     const options: InitOptions = {
       teamRoot: tempDir,

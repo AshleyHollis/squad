@@ -105,4 +105,8 @@ export { searchMarketplace, validateEntry, generateEntryFromConfig } from './sch
 export { MarketplaceBrowser, formatEntryList, formatEntryDetails } from './browser.js';
 export { MarketplaceBackend } from './backend.js';
 export { validateRemoteAgent, quarantineAgent, generateSecurityReport, SECURITY_RULES } from './security.js';
+export { PLUGIN_MANIFEST_FILENAMES, PLUGIN_MANIFEST_SCHEMA_VERSION, createPluginInstallPlan, derivePluginRoles, describePluginFile, parsePluginManifestContent, toPosixRelativePath, validatePluginManifest, } from './plugin-manifest.js';
+export { executeLifecycleHook, getApprovedProviderNames, isLifecycleEventName, } from './plugin-runtime.js';
+export { LIFECYCLE_EVENT_NAMES } from './plugin-runtime.js';
+export { INSTALLED_PLUGINS_FILE, PLUGIN_AUDIT_FILE, PLUGIN_LOCK_FILE, PLUGIN_RUNTIME_FILE, PLUGIN_STATE_DIR, appendAuditEvent, buildActivePluginContext, readPluginStates, removeInstalledPlugin, setPluginEnabled, sha256, switchActivePlugin, upsertInstalledPlugin, writePluginStates, } from './plugin-state.js';
 //# sourceMappingURL=index.js.map

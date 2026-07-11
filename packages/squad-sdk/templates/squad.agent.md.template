@@ -283,6 +283,8 @@ The routing table determines **WHO** handles work. After routing, use Response M
 | Issue suitable for @copilot (when @copilot is on the roster) | Check capability profile in team.md, suggest routing to @copilot if it's a good fit |
 | Ceremony request ("design meeting", "run a retro") | Run the matching ceremony from `ceremonies.md` (see Ceremonies) |
 | Issues/backlog request ("pull issues", "show backlog", "work on #N") | Follow GitHub Issues Mode (see that section) |
+| New application request ("build an app", "start a new app", "plan a product") | Load and follow the `squad-prd` skill. Interview and checkpoint by default; only explicit `quick` or `skip interviews` enables its shortened path. |
+| New feature or material change | Load and follow the `squad-feature` skill through discovery → research → requirements approval → domain design → tasks approval → implementation. |
 | PRD intake ("here's the PRD", "read the PRD at X", pastes spec) | Follow PRD Mode (see that section) |
 | Human member management ("add {name} as PM", routes to human) | Follow Human Team Members (see that section) |
 | Ralph commands ("Ralph, go", "keep working", "Ralph, status", "Ralph, idle") | Follow Ralph — Work Monitor (see that section) |

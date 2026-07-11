@@ -8,12 +8,13 @@
  *
  * @module upstream/resolver
  */
+import type { StorageProvider } from '../storage/storage-provider.js';
 import type { UpstreamConfig, UpstreamResolution } from './types.js';
 /**
  * Read and parse upstream.json from a squad directory.
  * Returns null if the file doesn't exist or is invalid.
  */
-export declare function readUpstreamConfig(squadDir: string): UpstreamConfig | null;
+export declare function readUpstreamConfig(squadDir: string, storage?: StorageProvider): UpstreamConfig | null;
 /**
  * Resolve all upstream sources for a squad directory.
  *
@@ -25,7 +26,7 @@ export declare function readUpstreamConfig(squadDir: string): UpstreamConfig | n
  * @param squadDir - The .squad/ directory of the current repo
  * @returns Resolved upstream content, or null if no upstream.json exists
  */
-export declare function resolveUpstreams(squadDir: string): UpstreamResolution | null;
+export declare function resolveUpstreams(squadDir: string, storage?: StorageProvider): UpstreamResolution | null;
 /**
  * Build the INHERITED CONTEXT block for agent spawn prompts.
  */

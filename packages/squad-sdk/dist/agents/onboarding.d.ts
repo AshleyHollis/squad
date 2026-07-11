@@ -6,6 +6,8 @@
  *
  * @module agents/onboarding
  */
+import type { StorageProvider } from '../storage/storage-provider.js';
+import type { SquadState } from '../state/squad-state.js';
 /**
  * Agent onboarding options.
  */
@@ -49,7 +51,7 @@ export interface OnboardResult {
  * @param options - Onboarding options
  * @returns Result with created file paths
  */
-export declare function onboardAgent(options: OnboardOptions): Promise<OnboardResult>;
+export declare function onboardAgent(options: OnboardOptions, storage?: StorageProvider, state?: SquadState): Promise<OnboardResult>;
 /**
  * Update an agent's configuration to squad.config.ts (if it exists).
  *
@@ -61,5 +63,5 @@ export declare function onboardAgent(options: OnboardOptions): Promise<OnboardRe
  * @param role - Agent role
  * @returns True if config was updated, false if not found or JSON format
  */
-export declare function addAgentToConfig(teamRoot: string, agentName: string, role: string): Promise<boolean>;
+export declare function addAgentToConfig(teamRoot: string, agentName: string, role: string, storage?: StorageProvider): Promise<boolean>;
 //# sourceMappingURL=onboarding.d.ts.map

@@ -12,8 +12,9 @@
 
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
-import { FSStorageProvider } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, type AgentClient } from '@bradygaster/squad-sdk';
 import { resolveStateDir } from '../core/effective-squad-dir.js';
+import { parseAgentClientSelection, validateAgentClientArtifacts } from '../core/client-scaffolding.js';
 
 const storage = new FSStorageProvider();
 
@@ -445,7 +446,7 @@ function checkSquadAgentMd(cwd: string): DoctorCheck {
  */
 function checkCopilotCli(): Promise<DoctorCheck> {
   return new Promise((resolve) => {
-    execFile('copilot', ['--version'], { shell: true, timeout: 5000 }, (err) => {
+    execFile('copilot', ['--version'], { shell: true, timeout: 1500 }, (err) => {
       if (err) {
         resolve({
           name: 'Copilot CLI available',
@@ -553,10 +554,16 @@ export function checkGitSyncHooks(cwd: string, squadDir: string): DoctorCheck | 
  * Run all doctor checks for the given working directory.
  * Returns an array of check results — never throws for check failures.
  */
-export async function runDoctor(cwd?: string): Promise<DoctorCheck[]> {
+export async function runDoctor(cwd?: string, clientOverride?: AgentClient[]): Promise<DoctorCheck[]> {
   const resolvedCwd = cwd ?? process.cwd();
   const { mode, squadDir, teamRoot } = detectMode(resolvedCwd);
   const checks: DoctorCheck[] = [];
+  const config = tryReadJson(path.join(squadDir, 'config.json'));
+  const configured = config && typeof config === 'object' && Array.isArray((config as Record<string, unknown>)['clients'])
+    ? parseAgentClientSelection((config as Record<string, unknown>)['clients'] as string[])
+    : parseAgentClientSelection();
+  const clients = clientOverride ?? configured;
+  const includeCopilot = clients.includes('copilot');
 
   // 1. .squad/ directory
   checks.push(checkSquadDir(squadDir));
@@ -591,18 +598,27 @@ export async function runDoctor(cwd?: string): Promise<DoctorCheck[]> {
     if (hookCheck) checks.push(hookCheck);
   }
 
-  // 10. Copilot agent discovery file (relative to cwd, not squadDir)
-  checks.push(checkSquadAgentMd(resolvedCwd));
+  if (includeCopilot) checks.push(checkSquadAgentMd(resolvedCwd));
+  if (clients.includes('codex')) {
+    const issues = validateAgentClientArtifacts(resolvedCwd, ['codex']);
+    if (issues.length === 0) {
+      checks.push({ name: 'codex client scaffold', status: 'pass', message: 'required discovery artifacts are present' });
+    } else {
+      checks.push(...issues.map(issue => ({ name: `codex: ${issue.artifact}`, status: 'fail' as const, message: issue.message })));
+    }
+  }
 
   // 11. Node.js version (node:sqlite availability)
   checks.push(checkNodeVersion());
 
   // 11-12. ESM compatibility (Node 22/24+)
-  checks.push(checkVscodeJsonrpcExports(resolvedCwd));
-  checks.push(checkCopilotSdkSessionPatch(resolvedCwd));
+  if (includeCopilot) {
+    checks.push(checkVscodeJsonrpcExports(resolvedCwd));
+    checks.push(checkCopilotSdkSessionPatch(resolvedCwd));
 
   // 13. Copilot CLI availability (needed by watch capabilities)
-  checks.push(await checkCopilotCli());
+    checks.push(await checkCopilotCli());
+  }
 
   return checks;
 }
@@ -647,9 +663,9 @@ export function printDoctorReport(checks: DoctorCheck[], mode: DoctorMode): void
 /**
  * CLI entry point — run doctor and print results.
  */
-export async function doctorCommand(cwd?: string): Promise<void> {
+export async function doctorCommand(cwd?: string, clients?: AgentClient[]): Promise<void> {
   const resolvedCwd = cwd ?? process.cwd();
   const mode = getDoctorMode(resolvedCwd);
-  const checks = await runDoctor(resolvedCwd);
+  const checks = await runDoctor(resolvedCwd, clients);
   printDoctorReport(checks, mode);
 }

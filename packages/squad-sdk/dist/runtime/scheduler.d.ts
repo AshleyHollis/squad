@@ -62,6 +62,14 @@ export interface TaskResult {
     success: boolean;
     output?: string;
     error?: string;
+    /** Captured stderr (rejection-only). Optional; populated on script failures. */
+    stderr?: string;
+    /** Process exit code if known (rejection-only). */
+    code?: number;
+    /** Signal that terminated the process if known (rejection-only). */
+    signal?: string;
+    /** True iff the process was killed because it exceeded the timeout. */
+    timedOut?: boolean;
 }
 export interface ScheduleProvider {
     readonly name: string;
@@ -92,6 +100,12 @@ export declare function evaluateSchedule(manifest: ScheduleManifest, state: Sche
  * Wildcard (*) and specific values only (no ranges/lists for simplicity).
  */
 export declare function isCronDue(cron: string, run: RunRecord | undefined, now: Date): boolean;
+/**
+ * Validate a task ref for safety. Rejects null bytes and newlines which
+ * can cause issues even without shell interpretation.
+ * The structural protection comes from execFileSync (shell: false).
+ */
+export declare function validateTaskRef(ref: string): void;
 /**
  * Execute a scheduled task using the specified provider.
  * Includes retry logic if configured.

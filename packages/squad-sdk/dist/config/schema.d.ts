@@ -4,6 +4,8 @@
  */
 export interface SquadConfig {
     version: string;
+    /** Prompt-native clients whose project artifacts should be scaffolded. */
+    clients?: AgentClient[];
     team: TeamConfig;
     routing: RoutingConfig;
     models: ModelConfig;
@@ -12,6 +14,7 @@ export interface SquadConfig {
     ceremonies?: CeremonyConfig[];
     plugins?: PluginConfig;
 }
+export type AgentClient = 'copilot' | 'codex';
 export interface TeamConfig {
     name: string;
     description?: string;
@@ -27,6 +30,7 @@ export interface AgentConfig {
     displayName?: string;
     charter?: string;
     model?: string;
+    reasoningEffort?: string;
     tools?: string[];
     status?: 'active' | 'inactive' | 'retired';
 }
@@ -44,9 +48,21 @@ export interface RoutingRule {
 export interface ModelConfig {
     default: string;
     defaultTier: 'premium' | 'standard' | 'fast';
+    defaultReasoningEffort?: string;
     tiers: Record<string, string[]>;
     agentOverrides?: Record<string, string>;
+    agentReasoningEffortOverrides?: Record<string, string>;
     taskTypeMapping?: Record<string, string>;
+    /** Client-specific model policy layered over the shared model configuration. */
+    clientOverrides?: Partial<Record<AgentClient, ClientModelConfig>>;
+}
+export interface ClientModelConfig {
+    default?: string;
+    defaultReasoningEffort?: string;
+    agentOverrides?: Record<string, string>;
+    agentReasoningEffortOverrides?: Record<string, string>;
+    /** Omit model pins from generated profiles and inherit the active client session. */
+    inheritSession?: boolean;
 }
 export interface HooksConfig {
     allowedWritePaths?: string[];

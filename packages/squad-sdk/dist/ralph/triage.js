@@ -1,4 +1,6 @@
 import { normalizeEol } from '../utils/normalize-eol.js';
+import { slugify } from '../utils/slugify.js';
+export { slugify } from '../utils/slugify.js';
 /** Parse routing rules from routing.md content */
 export function parseRoutingRules(routingMd) {
     const table = parseTableSection(routingMd, /^##\s*work\s*type\s*(?:→|->)\s*agent\b/i);
@@ -52,7 +54,7 @@ export function parseRoster(teamMd) {
     const roleIndex = findColumnIndex(table.headers, ['role']);
     if (nameIndex < 0 || roleIndex < 0)
         return [];
-    const excluded = new Set(['scribe', 'ralph']);
+    const excluded = new Set(['scribe', 'ralph', 'Rai']);
     const members = [];
     for (const row of table.rows) {
         const name = cleanCell(row[nameIndex] ?? '');
@@ -64,7 +66,7 @@ export function parseRoster(teamMd) {
         members.push({
             name,
             role,
-            label: `squad:${name.toLowerCase()}`,
+            label: `squad:${slugify(name)}`,
         });
     }
     return members;

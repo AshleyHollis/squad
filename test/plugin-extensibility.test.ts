@@ -409,7 +409,14 @@ describe('squad plugin lifecycle CLI', () => {
 
   it('rejects symlinked plugin source files before install writes state', async () => {
     rmSync(join(pluginDir, 'guidance.md'), { force: true });
-    symlinkSync(join(tmpDir, 'outside.md'), join(pluginDir, 'guidance.md'));
+    try {
+      symlinkSync(join(tmpDir, 'outside.md'), join(pluginDir, 'guidance.md'));
+    } catch (error) {
+      // Windows requires Developer Mode or SeCreateSymbolicLinkPrivilege.
+      // The security assertion remains active on hosts that can create links.
+      if ((error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
 
     await expect(runPlugin(tmpDir, ['install', pluginDir])).rejects.toThrow(/symlink/);
     expect(() => readFileSync(join(tmpDir, '.squad', 'plugins', 'installed.json'), 'utf8')).toThrow();

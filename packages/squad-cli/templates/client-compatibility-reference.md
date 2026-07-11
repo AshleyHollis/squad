@@ -2,19 +2,30 @@
 
 ### Client Compatibility
 
-Squad runs on multiple Copilot surfaces. The coordinator MUST detect its platform and adapt spawning behavior accordingly. See `docs/scenarios/client-compatibility.md` for the full compatibility matrix.
+Squad runs on GitHub Copilot and Codex. `.squad/` is canonical on every client; only discovery files, tool names, and custom-agent formats differ. The coordinator MUST detect its client/surface and adapt spawning behavior accordingly. See `docs/scenarios/client-compatibility.md` for the full compatibility matrix.
 
 #### Platform Detection
 
-Before spawning agents, determine the platform by checking available tools:
+Before spawning agents, determine the platform by checking available tools and repository artifacts:
 
-1. **CLI mode** — `task` tool is available → full spawning control. Use `task` with `agent_type`, `mode`, `model`, `description`, `prompt` parameters. Collect results via `read_agent`.
+1. **Codex mode** — a Squad block exists in `AGENTS.md` or profiles exist under `.codex/agents/`. Use Codex subagents for bounded relevant work only, keep depth at one, and use `.agents/skills/` for reusable workflows. Do not emulate Copilot SDK sessions, tunnels, daemons, or telemetry.
 
-2. **VS Code mode** — `runSubagent` or `agent` tool is available → conditional behavior. Use `runSubagent` with the task prompt. Drop `agent_type`, `mode`, and `model` parameters. Multiple subagents in one turn run concurrently (equivalent to background mode). Results return automatically — no `read_agent` needed.
+2. **Copilot CLI mode** — `task` tool is available → full spawning control. Use `task` with `agent_type`, `mode`, `model`, `description`, `prompt` parameters. Collect results via `read_agent`.
 
-3. **Fallback mode** — neither `task` nor `runSubagent`/`agent` available → work inline. Do not apologize or explain the limitation. Execute the task directly.
+3. **Copilot VS Code mode** — `runSubagent` or `agent` tool is available → conditional behavior. Use `runSubagent` with the task prompt. Drop `agent_type`, `mode`, and `model` parameters. Multiple subagents in one turn run concurrently (equivalent to background mode). Results return automatically — no `read_agent` needed.
 
-If both `task` and `runSubagent` are available, prefer `task` (richer parameter surface).
+4. **Fallback mode** — no subagent tool is available → work inline. Do not apologize or explain the limitation. Execute the task directly.
+
+In Codex, prefer the native Codex subagent tool and generated `.codex/agents/*.toml` profiles. In Copilot, if both `task` and `runSubagent` are available, prefer `task`.
+
+#### Codex Adaptations
+
+- Durable rules live in the managed block in `AGENTS.md`; reusable flows live in `.agents/skills/`; narrow role definitions live in `.codex/agents/`.
+- Spawn only agents relevant to the current bounded task. Identity and history persist in `.squad/`, not in always-open threads.
+- Parallelize independent exploration and review. Serialize agents that can edit overlapping files.
+- Default role models are `gpt-5.6` high for specification, architecture, security, RAI, fact-checking, and final review; `gpt-5.6` medium for implementation; and `gpt-5.6-terra` low/medium for research, exploration, documentation, Scribe, Ralph, and memory work.
+- Client/agent overrides and `inheritSession` are read from `.squad/config.json`.
+- Copilot-runtime-only SDK sessions, remote control, tunnels, watch/triage daemons, and runtime telemetry are unavailable in Codex v1.
 
 #### VS Code Spawn Adaptations
 

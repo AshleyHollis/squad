@@ -8,6 +8,7 @@
  *
  * @module builders
  */
+import { VALID_REASONING_EFFORTS } from '../config/models.js';
 // ---------------------------------------------------------------------------
 // Validation helpers (private)
 // ---------------------------------------------------------------------------
@@ -147,6 +148,9 @@ export function defineAgent(config) {
     assertOptionalString(config.description, 'description', 'defineAgent');
     assertOptionalString(config.charter, 'charter', 'defineAgent');
     assertModelPreference(config.model, 'model', 'defineAgent');
+    if (config.reasoningEffort !== undefined) {
+        assertStringUnion(config.reasoningEffort, VALID_REASONING_EFFORTS, 'reasoningEffort', 'defineAgent');
+    }
     if (config.budget !== undefined) {
         defineBudget(config.budget);
     }
@@ -373,6 +377,9 @@ export function defineSkill(config) {
 export function defineDefaults(config) {
     assertObject(config, 'defineDefaults');
     assertModelPreference(config.model, 'model', 'defineDefaults');
+    if (config.reasoningEffort !== undefined) {
+        assertStringUnion(config.reasoningEffort, VALID_REASONING_EFFORTS, 'reasoningEffort', 'defineDefaults');
+    }
     if (config.budget !== undefined) {
         defineBudget(config.budget);
     }

@@ -15,8 +15,9 @@
  * Markdown body content…
  * ```
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const storage = new FSStorageProvider();
 import { normalizeEol } from '../utils/normalize-eol.js';
 // --- Frontmatter Parser ---
 /**
@@ -61,25 +62,25 @@ export function parseFrontmatter(raw) {
  * Malformed or missing files are silently skipped.
  */
 export function loadSkillsFromDirectory(dir) {
-    if (!fs.existsSync(dir))
+    if (!storage.existsSync(dir))
         return [];
     const skills = [];
     let entries;
     try {
-        entries = fs.readdirSync(dir, { withFileTypes: true });
+        entries = storage.listSync(dir);
     }
     catch {
         return [];
     }
-    for (const entry of entries) {
-        if (!entry.isDirectory())
+    for (const entryName of entries) {
+        if (!storage.isDirectorySync(path.join(dir, entryName)))
             continue;
-        const skillFile = path.join(dir, entry.name, 'SKILL.md');
-        if (!fs.existsSync(skillFile))
+        const skillFile = path.join(dir, entryName, 'SKILL.md');
+        if (!storage.existsSync(skillFile))
             continue;
         try {
-            const raw = fs.readFileSync(skillFile, 'utf-8');
-            const skill = parseSkillFile(entry.name, raw);
+            const raw = storage.readSync(skillFile) ?? '';
+            const skill = parseSkillFile(entryName, raw);
             if (skill)
                 skills.push(skill);
         }

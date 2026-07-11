@@ -26,8 +26,11 @@ export declare function buildInitModePrompt(config: CoordinatorConfig): string;
 /**
  * Build the coordinator system prompt from team.md + routing.md.
  * This prompt tells the LLM how to route user requests to agents.
+ *
+ * Reads via FSStorageProvider so all file access is routed through the
+ * StorageProvider abstraction (Phase 3 migration).
  */
-export declare function buildCoordinatorPrompt(config: CoordinatorConfig): string;
+export declare function buildCoordinatorPrompt(config: CoordinatorConfig): Promise<string>;
 /**
  * Parse coordinator response to extract routing decisions.
  *

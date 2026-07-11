@@ -10,9 +10,29 @@
  *   - GitHubActionsProvider — generates/updates workflow files from schedule
  *   - Custom providers via ScheduleProvider interface
  */
-import { readFile, writeFile } from 'node:fs/promises';
-import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const storage = new FSStorageProvider();
+const execFileAsync = promisify(execFile);
+/**
+ * Default ceiling on a single script task.
+ *
+ * The previous implementation used `execFileSync` which is fully blocking —
+ * a 60-second cap meant the entire Node event loop could be frozen for up
+ * to one minute per scheduled task. We now use the non-blocking
+ * promisified `execFile` with the same per-task timeout, so other timers,
+ * I/O, and telemetry exporters keep making progress while a script runs.
+ */
+const SCRIPT_DEFAULT_TIMEOUT_MS = 60_000;
+/**
+ * Max captured stdout for a script task. Anything larger and execFile
+ * rejects with an ERR_CHILD_PROCESS_STDIO_MAXBUFFER. The Node default is
+ * ~1 MB which is small for `git log` / `npm ls` style commands the
+ * scheduler can be configured to run.
+ */
+const SCRIPT_DEFAULT_MAX_BUFFER = 8 * 1024 * 1024;
 // ============================================================================
 // Validation
 // ============================================================================
@@ -95,6 +115,9 @@ function validateEntry(entry, index, seenIds) {
     if (typeof task.ref !== 'string' || task.ref.length === 0) {
         throw new ScheduleValidationError(`${prefix}.task.ref must be a non-empty string`);
     }
+    if (task.type === 'script') {
+        validateTaskRef(task.ref);
+    }
     // Providers validation
     if (!Array.isArray(e.providers) || e.providers.length === 0) {
         throw new ScheduleValidationError(`${prefix}.providers must be a non-empty array of strings`);
@@ -127,7 +150,7 @@ function validateEntry(entry, index, seenIds) {
 export async function parseSchedule(filePath) {
     let raw;
     try {
-        raw = await readFile(filePath, 'utf8');
+        raw = await storage.read(filePath) ?? '';
     }
     catch (err) {
         throw new ScheduleValidationError(`Cannot read schedule file: ${filePath} — ${err.message}`);
@@ -232,6 +255,40 @@ function cronFieldMatches(field, value) {
     const values = field.split(',').map(v => parseInt(v, 10));
     return values.includes(value);
 }
+/**
+ * Validate a task ref for safety. Rejects null bytes and newlines which
+ * can cause issues even without shell interpretation.
+ * The structural protection comes from execFileSync (shell: false).
+ */
+export function validateTaskRef(ref) {
+    if (!ref || ref.trim().length === 0) {
+        throw new ScheduleValidationError('Task ref must be a non-empty string');
+    }
+    if (ref.includes('\0')) {
+        throw new ScheduleValidationError('Task ref must not contain null bytes');
+    }
+    if (/[\r\n]/.test(ref)) {
+        throw new ScheduleValidationError('Task ref must not contain newline characters');
+    }
+}
+/** Split a shell-free task reference while preserving quoted arguments and
+ * unquoted executable paths containing spaces (notably process.execPath on Windows). */
+function splitTaskRef(ref) {
+    const tokens = Array.from(ref.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g), match => match[1] ?? match[2] ?? match[3] ?? '');
+    if (tokens.length === 0)
+        throw new ScheduleValidationError('Task ref must contain a command');
+    // With shell:false callers occasionally provide an unquoted absolute path.
+    // Rejoin the shortest leading token sequence that resolves to a real file.
+    if (path.isAbsolute(tokens[0])) {
+        for (let end = 1; end <= tokens.length; end++) {
+            const candidate = tokens.slice(0, end).join(' ');
+            if (storage.existsSync(candidate) && !storage.isDirectorySync(candidate)) {
+                return { command: candidate, args: tokens.slice(end) };
+            }
+        }
+    }
+    return { command: tokens[0], args: tokens.slice(1) };
+}
 // ============================================================================
 // Task Execution
 // ============================================================================
@@ -267,7 +324,7 @@ export async function executeTask(entry, provider) {
  */
 export async function loadState(statePath) {
     try {
-        const raw = await readFile(statePath, 'utf8');
+        const raw = await storage.read(statePath) ?? '';
         return JSON.parse(raw);
     }
     catch {
@@ -278,7 +335,7 @@ export async function loadState(statePath) {
  * Save schedule state to disk.
  */
 export async function saveState(statePath, state) {
-    await writeFile(statePath, JSON.stringify(state, null, 2) + '\n', 'utf8');
+    await storage.write(statePath, JSON.stringify(state, null, 2) + '\n');
 }
 // ============================================================================
 // Built-in Providers
@@ -292,16 +349,45 @@ export class LocalPollingProvider {
     async execute(entry) {
         switch (entry.task.type) {
             case 'script': {
+                // Non-blocking script execution. execFile with `shell: false`
+                // preserves the injection-safety property of the prior execFileSync
+                // implementation (see validateTaskRef above). The async variant
+                // means timer/I/O work elsewhere in the process keeps making
+                // progress while the script runs — critical for the Ralph watch
+                // loop and OpenTelemetry exporters.
                 try {
-                    const { execSync } = await import('node:child_process');
-                    const output = execSync(entry.task.ref, {
+                    validateTaskRef(entry.task.ref);
+                    const { command, args } = splitTaskRef(entry.task.ref.trim());
+                    const { stdout } = await execFileAsync(command, args, {
                         encoding: 'utf8',
-                        timeout: 60_000,
+                        timeout: SCRIPT_DEFAULT_TIMEOUT_MS,
+                        maxBuffer: SCRIPT_DEFAULT_MAX_BUFFER,
                     });
-                    return { success: true, output: output.trim() };
+                    return { success: true, output: stdout.trim() };
                 }
                 catch (err) {
-                    return { success: false, error: err.message };
+                    // promisify(execFile) rejects with an Error decorated with extra
+                    // fields when the child fails. We surface them on TaskResult so
+                    // schedulers can distinguish 'timed out' from 'nonzero exit'.
+                    const e = err;
+                    const result = {
+                        success: false,
+                        error: e.message,
+                    };
+                    if (e.stdout !== undefined)
+                        result.output = e.stdout.toString().trim();
+                    if (e.stderr !== undefined)
+                        result.stderr = e.stderr.toString().trim();
+                    if (typeof e.code === 'number')
+                        result.code = e.code;
+                    if (e.signal)
+                        result.signal = e.signal;
+                    // execFile sets `killed=true` AND `signal='SIGTERM'` when the
+                    // configured `timeout` fires. Either flag is sufficient evidence.
+                    if (e.killed && (e.signal === 'SIGTERM' || e.signal === 'SIGKILL')) {
+                        result.timedOut = true;
+                    }
+                    return result;
                 }
             }
             case 'workflow':
@@ -382,10 +468,10 @@ export class GitHubActionsProvider {
                 `        run: echo "Executing ${entry.id} — ${entry.task.type}:${entry.task.ref}"`,
             ].join('\n') + '\n';
             const dir = path.dirname(workflowPath);
-            if (!fs.existsSync(dir)) {
-                fs.mkdirSync(dir, { recursive: true });
+            if (!storage.existsSync(dir)) {
+                storage.mkdirSync(dir, { recursive: true });
             }
-            fs.writeFileSync(workflowPath, yaml, 'utf8');
+            storage.writeSync(workflowPath, yaml);
             generated.push(workflowPath);
         }
         return generated;

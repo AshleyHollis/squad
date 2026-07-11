@@ -3,8 +3,10 @@
  * Compresses histories, prunes logs, archives decisions, cleans inbox.
  * @module cli/core/nap
  */
-import fs from 'node:fs';
+// Raw fs imports removed — Wave 3a migrated all stat/append/delete to StorageProvider.
 import path from 'node:path';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
+const storage = new FSStorageProvider();
 // ─── Constants ──────────────────────────────────────────────────────────
 const HISTORY_THRESHOLD = 15 * 1024; // 15 KB
 const DECISION_THRESHOLD = 20 * 1024; // 20 KB
@@ -16,13 +18,13 @@ const JOURNAL_FILE = '.nap-journal';
 const TOKENS_PER_KB = 250;
 // ─── Helpers ────────────────────────────────────────────────────────────
 function collectFiles(dir) {
-    if (!fs.existsSync(dir))
+    if (!storage.existsSync(dir))
         return [];
     const results = [];
     const walk = (d) => {
-        for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
-            const full = path.join(d, entry.name);
-            if (entry.isDirectory())
+        for (const name of storage.listSync(d)) {
+            const full = path.join(d, name);
+            if (storage.isDirectorySync(full))
                 walk(full);
             else
                 results.push(full);
@@ -36,7 +38,7 @@ function dirSize(dir) {
     let bytes = 0;
     for (const f of files) {
         try {
-            bytes += fs.statSync(f).size;
+            bytes += storage.statSync(f)?.size ?? 0;
         }
         catch { /* skip */ }
     }
@@ -44,7 +46,7 @@ function dirSize(dir) {
 }
 function fileSize(p) {
     try {
-        return fs.statSync(p).size;
+        return storage.statSync(p)?.size ?? 0;
     }
     catch {
         return 0;
@@ -52,9 +54,11 @@ function fileSize(p) {
 }
 function isOlderThan(filePath, days) {
     try {
-        const stat = fs.statSync(filePath);
+        const s = storage.statSync(filePath);
+        if (!s)
+            return false;
         const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
-        return stat.mtimeMs < cutoff;
+        return s.mtimeMs < cutoff;
     }
     catch {
         return false;
@@ -91,11 +95,11 @@ function collectMetrics(squadDir) {
     const decisionsFile = path.join(squadDir, 'decisions.md');
     const inboxDir = path.join(squadDir, 'decisions', 'inbox');
     let historyBytes = 0;
-    if (fs.existsSync(agentsDir)) {
-        for (const agent of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-            if (!agent.isDirectory())
+    if (storage.existsSync(agentsDir)) {
+        for (const name of storage.listSync(agentsDir)) {
+            if (!storage.isDirectorySync(path.join(agentsDir, name)))
                 continue;
-            const hf = path.join(agentsDir, agent.name, 'history.md');
+            const hf = path.join(agentsDir, name, 'history.md');
             historyBytes += fileSize(hf);
         }
     }
@@ -104,8 +108,8 @@ function collectMetrics(squadDir) {
     const logBytes = orchLog.bytes + sessionLog.bytes;
     const decisionBytes = fileSize(decisionsFile);
     let inboxFiles = 0;
-    if (fs.existsSync(inboxDir)) {
-        inboxFiles = fs.readdirSync(inboxDir).filter(f => !f.startsWith('.')).length;
+    if (storage.existsSync(inboxDir)) {
+        inboxFiles = storage.listSync(inboxDir).filter(f => !f.startsWith('.')).length;
     }
     const total = dirSize(squadDir);
     return {
@@ -119,12 +123,12 @@ function collectMetrics(squadDir) {
 }
 // ─── History compression ────────────────────────────────────────────────
 function compressHistory(filePath, keepEntries, dryRun) {
-    if (!fs.existsSync(filePath))
+    if (!storage.existsSync(filePath))
         return null;
     const size = fileSize(filePath);
     if (size <= HISTORY_THRESHOLD)
         return null;
-    const content = fs.readFileSync(filePath, 'utf8');
+    const content = storage.readSync(filePath) ?? '';
     const lines = content.split('\n');
     // Find ## Core Context section bounds
     let coreStart = -1;
@@ -201,9 +205,9 @@ function compressHistory(filePath, keepEntries, dryRun) {
         const archivePath = filePath.replace(/\.md$/, '-archive.md');
         // Append to archive
         if (archiveContent.trim()) {
-            fs.appendFileSync(archivePath, archiveContent + '\n', 'utf8');
+            storage.appendSync(archivePath, archiveContent + '\n');
         }
-        fs.writeFileSync(filePath, newContent, 'utf8');
+        storage.writeSync(filePath, newContent);
     }
     const relPath = path.basename(path.dirname(filePath));
     return {
@@ -215,7 +219,7 @@ function compressHistory(filePath, keepEntries, dryRun) {
 }
 // ─── Log pruning ────────────────────────────────────────────────────────
 function pruneLogs(dir, dryRun) {
-    if (!fs.existsSync(dir))
+    if (!storage.existsSync(dir))
         return [];
     const actions = [];
     const files = collectFiles(dir);
@@ -223,7 +227,7 @@ function pruneLogs(dir, dryRun) {
         if (isOlderThan(f, LOG_MAX_AGE_DAYS)) {
             const size = fileSize(f);
             if (!dryRun) {
-                fs.unlinkSync(f);
+                storage.deleteSync(f);
             }
             actions.push({
                 type: 'prune',
@@ -239,22 +243,21 @@ function pruneLogs(dir, dryRun) {
 function cleanInbox(squadDir, dryRun) {
     const inboxDir = path.join(squadDir, 'decisions', 'inbox');
     const decisionsFile = path.join(squadDir, 'decisions.md');
-    if (!fs.existsSync(inboxDir))
+    if (!storage.existsSync(inboxDir))
         return [];
-    const files = fs.readdirSync(inboxDir).filter(f => !f.startsWith('.'));
+    const files = storage.listSync(inboxDir).filter(f => !f.startsWith('.'));
     if (files.length === 0)
         return [];
     const actions = [];
     for (const f of files) {
         const fp = path.join(inboxDir, f);
-        const stat = fs.statSync(fp);
-        if (!stat.isFile())
+        if (storage.isDirectorySync(fp))
             continue;
-        const content = fs.readFileSync(fp, 'utf8');
-        const size = stat.size;
+        const content = storage.readSync(fp) ?? '';
+        const size = Buffer.byteLength(content, 'utf8');
         if (!dryRun) {
-            fs.appendFileSync(decisionsFile, '\n' + content.trimEnd() + '\n', 'utf8');
-            fs.unlinkSync(fp);
+            storage.appendSync(decisionsFile, '\n' + content.trimEnd() + '\n');
+            storage.deleteSync(fp);
         }
         actions.push({
             type: 'merge',
@@ -295,12 +298,12 @@ function cleanInbox(squadDir, dryRun) {
  */
 function archiveDecisions(squadDir, dryRun) {
     const decisionsFile = path.join(squadDir, 'decisions.md');
-    if (!fs.existsSync(decisionsFile))
+    if (!storage.existsSync(decisionsFile))
         return null;
     const size = fileSize(decisionsFile);
     if (size <= DECISION_THRESHOLD)
         return null;
-    const content = fs.readFileSync(decisionsFile, 'utf8');
+    const content = storage.readSync(decisionsFile) ?? '';
     const lines = content.split('\n');
     // Find entry boundaries (### headings)
     const entries = [];
@@ -341,14 +344,19 @@ function archiveDecisions(squadDir, dryRun) {
         // Sort dated entries: most recent first (smallest daysAgo)
         dated.sort((a, b) => a.daysAgo - b.daysAgo);
         // Keep the most recent dated entries that fit under the threshold
-        // along with all undated entries and the header
+        // along with all undated entries and the header.
+        // Account for separator newlines added during reassembly:
+        //   recentContent = header + '\n' + entries.join('\n') + '\n'
+        // Each entry contributes +1 byte for its join separator (overestimates
+        // by 1 byte for the last entry, which is a safe margin).
         const headerEnd = entries.length > 0 ? entries[0].start : lines.length;
         const headerSize = Buffer.byteLength(lines.slice(0, headerEnd).join('\n'), 'utf8');
-        const undatedSize = undated.reduce((sum, e) => sum + Buffer.byteLength(lines.slice(e.start, e.end).join('\n'), 'utf8'), 0);
-        let budget = DECISION_THRESHOLD - headerSize - undatedSize;
+        const reassemblyOverhead = 2; // '\n' after header + trailing '\n'
+        const undatedSize = undated.reduce((sum, e) => sum + Buffer.byteLength(lines.slice(e.start, e.end).join('\n'), 'utf8') + 1, 0);
+        let budget = DECISION_THRESHOLD - headerSize - reassemblyOverhead - undatedSize;
         const keptDated = [];
         for (const e of dated) {
-            const entrySize = Buffer.byteLength(lines.slice(e.start, e.end).join('\n'), 'utf8');
+            const entrySize = Buffer.byteLength(lines.slice(e.start, e.end).join('\n'), 'utf8') + 1;
             if (budget >= entrySize) {
                 budget -= entrySize;
                 keptDated.push(e);
@@ -373,9 +381,9 @@ function archiveDecisions(squadDir, dryRun) {
     if (!dryRun) {
         const archivePath = path.join(squadDir, 'decisions-archive.md');
         if (archiveContent.trim()) {
-            fs.appendFileSync(archivePath, archiveContent, 'utf8');
+            storage.appendSync(archivePath, archiveContent);
         }
-        fs.writeFileSync(decisionsFile, recentContent, 'utf8');
+        storage.writeSync(decisionsFile, recentContent);
     }
     return {
         type: 'archive',
@@ -386,21 +394,21 @@ function archiveDecisions(squadDir, dryRun) {
 }
 // ─── Journal safety ─────────────────────────────────────────────────────
 function checkJournal(squadDir) {
-    return fs.existsSync(path.join(squadDir, JOURNAL_FILE));
+    return storage.existsSync(path.join(squadDir, JOURNAL_FILE));
 }
 function writeJournal(squadDir) {
-    fs.writeFileSync(path.join(squadDir, JOURNAL_FILE), `nap started at ${new Date().toISOString()}\n`, 'utf8');
+    storage.writeSync(path.join(squadDir, JOURNAL_FILE), `nap started at ${new Date().toISOString()}\n`);
 }
 function removeJournal(squadDir) {
     const jp = path.join(squadDir, JOURNAL_FILE);
-    if (fs.existsSync(jp))
-        fs.unlinkSync(jp);
+    if (storage.existsSync(jp))
+        storage.deleteSync(jp);
 }
 // ─── Main entry ─────────────────────────────────────────────────────────
 export async function runNap(options) {
     const { squadDir, deep = false, dryRun = false } = options;
     const actions = [];
-    if (!fs.existsSync(squadDir)) {
+    if (!storage.existsSync(squadDir)) {
         return { before: emptyMetrics(), after: emptyMetrics(), actions };
     }
     // Journal safety check
@@ -417,11 +425,11 @@ export async function runNap(options) {
         const keepEntries = deep ? KEEP_ENTRIES_DEEP : KEEP_ENTRIES_DEFAULT;
         // History compression
         const agentsDir = path.join(squadDir, 'agents');
-        if (fs.existsSync(agentsDir)) {
-            for (const agent of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-                if (!agent.isDirectory())
+        if (storage.existsSync(agentsDir)) {
+            for (const name of storage.listSync(agentsDir)) {
+                if (!storage.isDirectorySync(path.join(agentsDir, name)))
                     continue;
-                const hf = path.join(agentsDir, agent.name, 'history.md');
+                const hf = path.join(agentsDir, name, 'history.md');
                 const action = compressHistory(hf, keepEntries, dryRun);
                 if (action)
                     actions.push(action);
@@ -452,7 +460,7 @@ export async function runNap(options) {
 export function runNapSync(options) {
     const { squadDir, deep = false, dryRun = false } = options;
     const actions = [];
-    if (!fs.existsSync(squadDir)) {
+    if (!storage.existsSync(squadDir)) {
         return { before: emptyMetrics(), after: emptyMetrics(), actions };
     }
     if (checkJournal(squadDir)) {
@@ -466,11 +474,11 @@ export function runNapSync(options) {
     try {
         const keepEntries = deep ? KEEP_ENTRIES_DEEP : KEEP_ENTRIES_DEFAULT;
         const agentsDir = path.join(squadDir, 'agents');
-        if (fs.existsSync(agentsDir)) {
-            for (const agent of fs.readdirSync(agentsDir, { withFileTypes: true })) {
-                if (!agent.isDirectory())
+        if (storage.existsSync(agentsDir)) {
+            for (const name of storage.listSync(agentsDir)) {
+                if (!storage.isDirectorySync(path.join(agentsDir, name)))
                     continue;
-                const hf = path.join(agentsDir, agent.name, 'history.md');
+                const hf = path.join(agentsDir, name, 'history.md');
                 const action = compressHistory(hf, keepEntries, dryRun);
                 if (action)
                     actions.push(action);

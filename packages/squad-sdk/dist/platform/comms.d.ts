@@ -15,5 +15,5 @@ import type { CommunicationAdapter } from './types.js';
  * 2. Auto-detect from platform: GitHub → GitHubDiscussions, ADO → ADOWorkItemDiscussions
  * 3. Fallback: FileLog (always works)
  */
-export declare function createCommunicationAdapter(repoRoot: string): CommunicationAdapter;
+export declare function createCommunicationAdapter(repoRoot: string): Promise<CommunicationAdapter>;
 //# sourceMappingURL=comms.d.ts.map

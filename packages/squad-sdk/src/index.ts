@@ -118,18 +118,14 @@ export { addSquadStateGitignoreBlock, removeSquadStateGitignoreBlock, SQUAD_STAT
 
 // State facade (Phase 2) — namespaced to avoid conflicts with existing config/sharing exports
 export {
-  // Error classes
   StateError,
   NotFoundError,
   ParseError,
   WriteConflictError,
   ProviderError,
-  // Schema
   COLLECTION_PATHS,
   resolveCollectionPath,
-  // Handle factory
   createAgentHandle,
-  // Collection facades
   AgentsCollection,
   ConfigCollection,
   DecisionsCollection,
@@ -138,7 +134,6 @@ export {
   SkillsCollection,
   TeamCollection,
   TemplatesCollection,
-  // Top-level facade
   SquadState,
 } from './state/index.js';
 export type { ConfigFileData } from './state/index.js';

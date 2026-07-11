@@ -446,7 +446,7 @@ describe('Integration: Charter → Model → Session Pipeline', () => {
 
       expect(premiumResult.tier).toBe('premium');
       expect(premiumResult.fallbackChain.length).toBeGreaterThan(1);
-      expect(premiumResult.fallbackChain[0]).toBe('gpt-5.5');
+      expect(premiumResult.fallbackChain[0]).toBe('claude-opus-4.6');
     });
   });
 });

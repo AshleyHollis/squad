@@ -1,6 +1,6 @@
-# Squad (Fork with Spec-Driven Development)
+# Squad (Spec-Driven Development for Copilot and Codex)
 
-> **This is a fork of [bradygaster/squad](https://github.com/bradygaster/squad)** that adds a **Spec agent** implementing the [ralph-specum](https://github.com/tzachbon/smart-ralph) spec-driven development workflow. The original Squad README follows below.
+> **This is a fork of [bradygaster/squad](https://github.com/bradygaster/squad)** that adds the [ralph-specum](https://github.com/tzachbon/smart-ralph) spec-driven workflow and prompt-native Codex support. The original Squad README follows below.
 
 ## What This Fork Adds
 
@@ -13,6 +13,16 @@ A dedicated Specification Engineer agent that operates at three levels:
 - **Project setup** — Interviews you, then produces a constitution (project principles), PRD, architecture doc, and feature roadmap
 - **Codebase indexing** — Scans existing code to discover components, patterns, and conventions
 - **Feature specification** — For each feature: discovery interview, research, requirements, design, and task breakdown
+
+### New: Codex Client
+
+Squad CLI initializes or upgrades the repository; Codex is the runtime. `.squad/` remains the client-neutral source of truth while Squad generates:
+
+- a managed routing block in `AGENTS.md` without replacing your existing instructions;
+- reusable workflows in `.agents/skills/`, including `$squad-prd` and `$squad-feature`;
+- on-demand domain profiles in `.codex/agents/*.toml`, backed by versioned Squad charters and histories.
+
+Domain agents are persistent identities, not permanently running threads. Codex spawns only the relevant bounded agents, with one level of delegation, parallel read/review work, and serialized overlapping writes.
 
 ### New: Coordinator Enhancements
 
@@ -33,16 +43,15 @@ Templates scaffolded into `.squad/templates/` during init:
 | `project/` | `constitution.md`, `prd.md`, `architecture.md` | Project-level planning templates |
 | `spec/` | `goals.md`, `research.md`, `requirements.md`, `design.md`, `tasks.md` | Per-feature spec templates |
 
-### Files Changed from Upstream
+### Key Integration Surfaces
 
 | File | Change |
 |------|--------|
-| `index.js` | 16 lines added — scaffolds `.squad/agents/spec/` during init |
-| `templates/squad.agent.md` | Added spec-first workflow, auto-merge, continuous mode, task dispatch sections |
-| `templates/agents/spec/charter.md` | New — full Spec agent charter |
-| `templates/project/*` | New — 3 project-level templates |
-| `templates/spec/*` | New — 5 feature-level templates |
-| `docs/ralph-specum/` | New — implementation spec and reference guide |
+| `.squad/` | Canonical team, decisions, specifications, histories, and memory |
+| `AGENTS.md` | Small durable Codex routing rules in a managed block |
+| `.agents/skills/` | Client-neutral PRD, feature, interview, review, and ceremony workflows |
+| `.codex/agents/*.toml` | Generated Codex domain profiles with role-based model defaults |
+| `.github/agents/`, `.github/skills/` | Existing Copilot surface, retained for compatibility |
 
 See [`docs/ralph-specum/fork-changes.md`](docs/ralph-specum/fork-changes.md) for the full diff narrative, per-file change details, and the upstream merge checklist.
 
@@ -74,7 +83,14 @@ npx -y github:AshleyHollis/squad#ralph-specum
 
 #### After installing
 
-Open Copilot, select Squad, and describe what you're building. The coordinator will route to the Spec agent to establish project principles before any code is written.
+Initialize the client surface you want:
+
+```bash
+squad init --client codex   # Codex only
+squad init --client all     # Codex + Copilot, one shared .squad/
+```
+
+For Codex, open the repository and describe the app you want to build. New-app requests route to `$squad-prd`; feature requests route to `$squad-feature`. Interviews and approvals are required unless you explicitly say `quick` or `skip interviews`.
 
 📖 **[How to use the Spec agent →](docs/ralph-specum/spec-agent-guide.md)**
 
@@ -83,7 +99,7 @@ Open Copilot, select Squad, and describe what you're building. The coordinator w
 ```bash
 git fetch upstream
 git checkout main && git merge upstream/main && git push origin main
-git checkout ralph-specum && git rebase main
+git checkout ralph-specum && git merge --no-ff main
 ```
 
 See `docs/ralph-specum/squad-spec-guide.md` Part 1 for full details.
@@ -104,7 +120,7 @@ squad upgrade
 
 ---
 
-# Squad (Original README)
+## Squad (Original README)
 
 [English](README.md) | [中文](README.zh.md)
 

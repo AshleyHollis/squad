@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const pkg = require('../package.json');
 export const VERSION = pkg.version;
 // Export public API
-export { resolveSquad, resolveGlobalSquadPath, resolvePersonalSquadDir, ensurePersonalSquadDir, ensureSquadPath, ensureSquadPathTriple, loadDirConfig, isConsultMode } from './resolution.js';
+export { resolveSquad, resolveGlobalSquadPath, resolvePersonalSquadDir, ensurePersonalSquadDir, ensureSquadPath, ensureSquadPathTriple, loadDirConfig, isConsultMode, scratchDir, scratchFile, deriveProjectKey, resolveExternalStateDir, resolveSquadHome, ensureSquadHome, resolvePresetsDir, resolveSquadState, clearResolveSquadCache } from './resolution.js';
 export * from './config/index.js';
 export * from './agents/onboarding.js';
 export { resolvePersonalAgents, mergeSessionCast } from './agents/personal.js';
@@ -29,7 +29,7 @@ export * from './runtime/rework.js';
 export { getMeter, getTracer } from './runtime/otel.js';
 export { safeTimestamp } from './utils/safe-timestamp.js';
 export { EventBus as RuntimeEventBus } from './runtime/event-bus.js';
-export { validateManifest, readManifest, discoverSquads, discoverFromUpstreams, discoverFromRegistry, buildDelegationArgs, buildStatusCheckArgs, parseIssueStatus, formatDiscoveryTable, findSquadByName, } from './runtime/cross-squad.js';
+export { validateManifest, readManifest, discoverSquads, discoverFromUpstreams, discoverFromRegistry, readSquadRegistry, writeSquadRegistry, addRegistryEntry, removeRegistryEntry, buildDelegationArgs, buildStatusCheckArgs, parseIssueStatus, formatDiscoveryTable, findSquadByName, } from './runtime/cross-squad.js';
 export * from './marketplace/index.js';
 export * from './build/index.js';
 export * from './sharing/index.js';
@@ -41,4 +41,10 @@ export { defineTeam, defineAgent, defineBudget, defineRouting, defineCeremony, d
 // Base Roles (built-in role catalog)
 export * from './roles/index.js';
 export * from './platform/index.js';
+export * from './storage/index.js';
+export * from './memory/index.js';
+export { WorktreeBackend, GitNotesBackend, OrphanBranchBackend, TwoLayerBackend, CircuitBreaker, GitExecError, resolveStateBackend, validateStateKey, StateBackendStorageAdapter, verifyStateBackend } from './state-backend.js';
+export { addSquadStateGitignoreBlock, removeSquadStateGitignoreBlock, SQUAD_STATE_GITIGNORE_OPEN_MARKER, SQUAD_STATE_GITIGNORE_CLOSE_MARKER } from './config/gitignore-state.js';
+// State facade (Phase 2) — namespaced to avoid conflicts with existing config/sharing exports
+export { StateError, NotFoundError, ParseError, WriteConflictError, ProviderError, COLLECTION_PATHS, resolveCollectionPath, createAgentHandle, AgentsCollection, ConfigCollection, DecisionsCollection, LogCollection, RoutingCollection, SkillsCollection, TeamCollection, TemplatesCollection, SquadState, } from './state/index.js';
 //# sourceMappingURL=index.js.map

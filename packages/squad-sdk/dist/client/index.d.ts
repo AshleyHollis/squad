@@ -81,7 +81,7 @@ export declare class SquadClientWithPool {
     /** Send a ping to verify connectivity */
     ping(message?: string): Promise<{
         message: string;
-        timestamp: number;
+        timestamp: string;
         protocolVersion?: number;
     }>;
     /** Get CLI status information */

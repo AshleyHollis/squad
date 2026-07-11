@@ -13,20 +13,42 @@ export { FileLogCommunicationAdapter } from './comms-file-log.js';
 export { GitHubDiscussionsCommunicationAdapter } from './comms-github-discussions.js';
 export { ADODiscussionCommunicationAdapter } from './comms-ado-discussions.js';
 export { createCommunicationAdapter } from './comms.js';
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { detectPlatform, getRemoteUrl, parseGitHubRemote, parseAzureDevOpsRemote } from './detect.js';
 import { GitHubAdapter } from './github.js';
 import { AzureDevOpsAdapter } from './azure-devops.js';
+const storage = new FSStorageProvider();
+/**
+ * Read explicit GitHub repo override from .squad/config.json if present.
+ * Expected shape: { "github": { "owner": "...", "repo": "..." } }
+ */
+function readGitHubConfig(repoRoot) {
+    const configPath = join(repoRoot, '.squad', 'config.json');
+    if (!storage.existsSync(configPath))
+        return undefined;
+    try {
+        const raw = storage.readSync(configPath) ?? '';
+        const parsed = JSON.parse(raw);
+        if (parsed.github && typeof parsed.github === 'object') {
+            const gh = parsed.github;
+            if (typeof gh.owner === 'string' && typeof gh.repo === 'string') {
+                return { owner: gh.owner, repo: gh.repo };
+            }
+        }
+    }
+    catch { /* ignore parse errors */ }
+    return undefined;
+}
 /**
  * Read ADO work item config from .squad/config.json if present.
  */
 function readAdoConfig(repoRoot) {
     const configPath = join(repoRoot, '.squad', 'config.json');
-    if (!existsSync(configPath))
+    if (!storage.existsSync(configPath))
         return undefined;
     try {
-        const raw = readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath) ?? '';
         const parsed = JSON.parse(raw);
         if (parsed.ado && typeof parsed.ado === 'object') {
             return parsed.ado;
@@ -40,6 +62,11 @@ function readAdoConfig(repoRoot) {
  * Throws if required remote info cannot be parsed.
  */
 export function createPlatformAdapter(repoRoot) {
+    // Prefer explicit GitHub config from .squad/config.json
+    const ghConfig = readGitHubConfig(repoRoot);
+    if (ghConfig) {
+        return new GitHubAdapter(ghConfig.owner, ghConfig.repo);
+    }
     const platform = detectPlatform(repoRoot);
     const remoteUrl = getRemoteUrl(repoRoot);
     if (!remoteUrl) {

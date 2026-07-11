@@ -8,18 +8,19 @@
  *
  * @module upstream/resolver
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const defaultStorage = new FSStorageProvider();
 /**
  * Read and parse upstream.json from a squad directory.
  * Returns null if the file doesn't exist or is invalid.
  */
-export function readUpstreamConfig(squadDir) {
+export function readUpstreamConfig(squadDir, storage = defaultStorage) {
     const configPath = path.join(squadDir, 'upstream.json');
-    if (!fs.existsSync(configPath))
+    if (!storage.existsSync(configPath))
         return null;
     try {
-        const raw = fs.readFileSync(configPath, 'utf8');
+        const raw = storage.readSync(configPath) ?? '';
         const parsed = JSON.parse(raw);
         if (!parsed.upstreams || !Array.isArray(parsed.upstreams))
             return null;
@@ -33,37 +34,37 @@ export function readUpstreamConfig(squadDir) {
  * Find the .squad/ directory inside a source path.
  * Checks for .squad/ first, falls back to .ai-team/.
  */
-function findSquadDir(sourcePath) {
+function findSquadDir(sourcePath, storage = defaultStorage) {
     const squadDir = path.join(sourcePath, '.squad');
-    if (fs.existsSync(squadDir))
+    if (storage.existsSync(squadDir))
         return squadDir;
     const aiTeamDir = path.join(sourcePath, '.ai-team');
-    if (fs.existsSync(aiTeamDir))
+    if (storage.existsSync(aiTeamDir))
         return aiTeamDir;
     return null;
 }
 /**
  * Read all skills from a squad directory's skills/ folder.
  */
-function readSkills(squadDir) {
+function readSkills(squadDir, storage = defaultStorage) {
     const projectDir = path.dirname(squadDir);
     const candidateDirs = [
         { dir: path.join(projectDir, '.copilot', 'skills'), layout: 'nested' },
         { dir: path.join(squadDir, 'skills'), layout: 'nested' },
         { dir: path.join(projectDir, '.ai-team', 'skills'), layout: 'flat' },
     ];
-    const source = candidateDirs.find(({ dir }) => fs.existsSync(dir));
+    const source = candidateDirs.find(({ dir }) => storage.existsSync(dir));
     if (!source)
         return [];
     const skills = [];
     try {
-        for (const entry of fs.readdirSync(source.dir)) {
+        for (const entry of storage.listSync(source.dir)) {
             const skillFile = source.layout === 'nested'
                 ? path.join(source.dir, entry, 'SKILL.md')
                 : path.join(source.dir, entry);
-            if (fs.existsSync(skillFile)) {
+            if (storage.existsSync(skillFile)) {
                 const name = source.layout === 'nested' ? entry : path.basename(entry, '.md');
-                skills.push({ name, content: fs.readFileSync(skillFile, 'utf8') });
+                skills.push({ name, content: storage.readSync(skillFile) ?? '' });
             }
         }
     }
@@ -75,11 +76,11 @@ function readSkills(squadDir) {
 /**
  * Read a text file if it exists, otherwise return null.
  */
-function readOptionalFile(filePath) {
-    if (!fs.existsSync(filePath))
+function readOptionalFile(filePath, storage = defaultStorage) {
+    if (!storage.existsSync(filePath))
         return null;
     try {
-        return fs.readFileSync(filePath, 'utf8');
+        return storage.readSync(filePath) ?? null;
     }
     catch {
         return null;
@@ -88,8 +89,8 @@ function readOptionalFile(filePath) {
 /**
  * Read and parse a JSON file if it exists, otherwise return null.
  */
-function readOptionalJson(filePath) {
-    const raw = readOptionalFile(filePath);
+function readOptionalJson(filePath, storage = defaultStorage) {
+    const raw = readOptionalFile(filePath, storage);
     if (!raw)
         return null;
     try {
@@ -102,21 +103,21 @@ function readOptionalJson(filePath) {
 /**
  * Resolve content from a single upstream's .squad/ directory.
  */
-function resolveFromSquadDir(name, type, upstreamSquadDir) {
+function resolveFromSquadDir(name, type, upstreamSquadDir, storage = defaultStorage) {
     return {
         name,
         type,
-        skills: readSkills(upstreamSquadDir),
-        decisions: readOptionalFile(path.join(upstreamSquadDir, 'decisions.md')),
-        wisdom: readOptionalFile(path.join(upstreamSquadDir, 'identity', 'wisdom.md')),
-        castingPolicy: readOptionalJson(path.join(upstreamSquadDir, 'casting', 'policy.json')),
-        routing: readOptionalFile(path.join(upstreamSquadDir, 'routing.md')),
+        skills: readSkills(upstreamSquadDir, storage),
+        decisions: readOptionalFile(path.join(upstreamSquadDir, 'decisions.md'), storage),
+        wisdom: readOptionalFile(path.join(upstreamSquadDir, 'identity', 'wisdom.md'), storage),
+        castingPolicy: readOptionalJson(path.join(upstreamSquadDir, 'casting', 'policy.json'), storage),
+        routing: readOptionalFile(path.join(upstreamSquadDir, 'routing.md'), storage),
     };
 }
 /**
  * Resolve content from an export JSON file.
  */
-function resolveFromExport(name, exportPath) {
+function resolveFromExport(name, exportPath, storage = defaultStorage) {
     const resolved = {
         name,
         type: 'export',
@@ -127,7 +128,7 @@ function resolveFromExport(name, exportPath) {
         routing: null,
     };
     try {
-        const raw = fs.readFileSync(exportPath, 'utf8');
+        const raw = storage.readSync(exportPath) ?? '';
         const manifest = JSON.parse(raw);
         if (Array.isArray(manifest.skills)) {
             for (const skillContent of manifest.skills) {
@@ -156,16 +157,16 @@ function resolveFromExport(name, exportPath) {
  * @param squadDir - The .squad/ directory of the current repo
  * @returns Resolved upstream content, or null if no upstream.json exists
  */
-export function resolveUpstreams(squadDir) {
-    const config = readUpstreamConfig(squadDir);
+export function resolveUpstreams(squadDir, storage = defaultStorage) {
+    const config = readUpstreamConfig(squadDir, storage);
     if (!config)
         return null;
     const results = [];
     for (const upstream of config.upstreams) {
         if (upstream.type === 'local') {
-            const upstreamSquadDir = findSquadDir(upstream.source);
+            const upstreamSquadDir = findSquadDir(upstream.source, storage);
             if (upstreamSquadDir) {
-                results.push(resolveFromSquadDir(upstream.name, 'local', upstreamSquadDir));
+                results.push(resolveFromSquadDir(upstream.name, 'local', upstreamSquadDir, storage));
             }
             else {
                 // Source not found — push empty result
@@ -175,16 +176,16 @@ export function resolveUpstreams(squadDir) {
         else if (upstream.type === 'git') {
             // Read from cached clone
             const cloneDir = path.join(squadDir, '_upstream_repos', upstream.name);
-            const cloneSquadDir = findSquadDir(cloneDir);
+            const cloneSquadDir = findSquadDir(cloneDir, storage);
             if (cloneSquadDir) {
-                results.push(resolveFromSquadDir(upstream.name, 'git', cloneSquadDir));
+                results.push(resolveFromSquadDir(upstream.name, 'git', cloneSquadDir, storage));
             }
             else {
                 results.push({ name: upstream.name, type: 'git', skills: [], decisions: null, wisdom: null, castingPolicy: null, routing: null });
             }
         }
         else if (upstream.type === 'export') {
-            results.push(resolveFromExport(upstream.name, upstream.source));
+            results.push(resolveFromExport(upstream.name, upstream.source, storage));
         }
     }
     return { upstreams: results };

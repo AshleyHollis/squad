@@ -69,6 +69,8 @@ export declare class SquadObserver {
     get isRunning(): boolean;
     private handleChange;
     private processChange;
+    private resolveChangedRelativePath;
+    private findMostRecentlyModifiedFile;
     private emitSpan;
     private emitEvent;
 }

@@ -3,9 +3,10 @@ import { BOLD, DIM, RESET } from '../core/output.js';
 import { listSessions, loadSessionById } from './session-store.js';
 import { formatAgentLine } from './agent-status.js';
 import path from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
 import { runNapSync, formatNapReport } from '../core/nap.js';
 import { readRecentEvents } from './event-log.js';
+const storage = new FSStorageProvider();
 /**
  * Execute a slash command.
  */
@@ -269,11 +270,11 @@ function handleInit(args, context) {
         // Write .init-roles marker for the casting flow to pick up
         const rolesMarker = path.join(context.teamRoot, '.squad', '.init-roles');
         try {
-            mkdirSync(path.dirname(rolesMarker), { recursive: true });
+            storage.mkdirSync(path.dirname(rolesMarker), { recursive: true });
         }
         catch { /* ignore */ }
         try {
-            writeFileSync(rolesMarker, '1', 'utf-8');
+            storage.writeSync(rolesMarker, '1');
         }
         catch { /* ignore */ }
     }

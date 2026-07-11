@@ -2,7 +2,7 @@
   "name": "@bradygaster/squad",
   "version": "0.11.0",
   "private": true,
-  "description": "Squad — Programmable multi-agent runtime for GitHub Copilot, built on @github/copilot-sdk",
+  "description": "Squad — Spec-driven multi-agent workflows for GitHub Copilot and Codex",
   "type": "module",
   "workspaces": [
     "packages/*"

@@ -10,6 +10,7 @@
 import type { AgentCharter } from '../agents/index.js';
 import type { EventBus } from '../client/event-bus.js';
 import type { SessionPool } from '../client/session-pool.js';
+import type { CreateSessionFn, SpawnBackend } from './spawn-backend.js';
 export interface AgentSpawnConfig {
     /** Agent name to spawn */
     agentName: string;
@@ -21,6 +22,8 @@ export interface AgentSpawnConfig {
     context?: string;
     /** Model override (skips resolution) */
     modelOverride?: string;
+    /** Reasoning effort override */
+    reasoningEffortOverride?: string;
 }
 export interface SpawnResult {
     /** Agent name that was spawned */
@@ -41,15 +44,20 @@ export interface FanOutDependencies {
     compileCharter: (agentName: string) => Promise<AgentCharter>;
     /** Model resolution function */
     resolveModel: (charter: AgentCharter, override?: string) => Promise<string>;
+    /** Reasoning effort resolution function (optional for backwards compatibility) */
+    resolveReasoningEffort?: (charter: AgentCharter, override?: string) => Promise<string | undefined>;
     /** Session creation function */
-    createSession: (config: any) => Promise<{
-        sessionId: string;
-        sendMessage: (opts: any) => Promise<void>;
-    }>;
+    createSession: CreateSessionFn;
     /** Session pool for tracking */
     sessionPool: SessionPool;
     /** Event bus for aggregation */
     eventBus: EventBus;
+    /**
+     * Optional spawn backend for platform-aware dispatch (Issue #1377).
+     * When provided, spawn uses the backend's platform-specific mechanism
+     * (e.g., sub-sessions in Copilot App). Falls back to createSession if absent.
+     */
+    spawnBackend?: SpawnBackend;
 }
 /**
  * Spawn multiple agents in parallel using Promise.allSettled.

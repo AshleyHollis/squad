@@ -3,6 +3,7 @@
  *
  * Pluggable skill discovery from local filesystem or GitHub repos.
  */
+import type { StorageProvider } from '../storage/storage-provider.js';
 import { type SkillDefinition } from './skill-loader.js';
 import type { GitHubFetcher } from '../config/agent-source.js';
 export interface SkillSource {
@@ -24,7 +25,8 @@ export declare class LocalSkillSource implements SkillSource {
     readonly name = "local";
     readonly type: "local";
     readonly priority: number;
-    constructor(basePath: string, priority?: number);
+    private storage;
+    constructor(basePath: string, priority?: number, storage?: StorageProvider);
     private get skillsDir();
     listSkills(): Promise<SkillManifest[]>;
     getSkill(id: string): Promise<SkillDefinition | null>;

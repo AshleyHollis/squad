@@ -6,8 +6,9 @@
  *
  * @module runtime/cross-squad
  */
-import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const storage = new FSStorageProvider();
 // ============================================================================
 // Manifest Operations
 // ============================================================================
@@ -37,14 +38,26 @@ export function validateManifest(data) {
 }
 /**
  * Read and parse a squad manifest from a directory path.
+ *
  * Looks for `.squad/manifest.json` relative to the given root.
+ *
+ * **Dual-path acceptance:** If `repoPath` already ends in `.squad` (or
+ * `.squad/` / `.squad\`), the trailing segment is stripped before the
+ * lookup so both the repo root AND the `.squad` directory work as input.
+ * This matches how users naturally describe a squad in registry/upstream
+ * configuration ("point me at their `.squad/` dir" vs "point me at their
+ * repo root") without forcing one form.
  */
 export function readManifest(repoPath) {
-    const manifestPath = join(repoPath, '.squad', 'manifest.json');
-    if (!existsSync(manifestPath))
+    const normalized = repoPath.replace(/[/\\]$/, '');
+    const root = normalized.endsWith('.squad') || normalized.endsWith('/.squad') || normalized.endsWith('\\.squad')
+        ? normalized.slice(0, normalized.length - '.squad'.length).replace(/[/\\]$/, '')
+        : normalized;
+    const manifestPath = join(root, '.squad', 'manifest.json');
+    if (!storage.existsSync(manifestPath))
         return null;
     try {
-        const raw = readFileSync(manifestPath, 'utf8');
+        const raw = storage.readSync(manifestPath) ?? '';
         const parsed = JSON.parse(raw);
         if (!validateManifest(parsed))
             return null;
@@ -60,11 +73,11 @@ export function readManifest(repoPath) {
  */
 export function discoverFromUpstreams(squadDir) {
     const upstreamPath = join(squadDir, 'upstream.json');
-    if (!existsSync(upstreamPath))
+    if (!storage.existsSync(upstreamPath))
         return [];
     let config;
     try {
-        config = JSON.parse(readFileSync(upstreamPath, 'utf8'));
+        config = JSON.parse(storage.readSync(upstreamPath) ?? '');
     }
     catch {
         return [];
@@ -103,11 +116,11 @@ export function discoverFromUpstreams(squadDir) {
  * A registry is a JSON file listing repo paths to check for manifests.
  */
 export function discoverFromRegistry(registryPath) {
-    if (!existsSync(registryPath))
+    if (!storage.existsSync(registryPath))
         return [];
     let entries;
     try {
-        const raw = readFileSync(registryPath, 'utf8');
+        const raw = storage.readSync(registryPath) ?? '';
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed))
             return [];
@@ -149,6 +162,71 @@ export function discoverSquads(squadDir) {
         }
     }
     return merged;
+}
+/**
+ * Read `.squad/squad-registry.json` and return its entries.
+ * Returns an empty array if the file does not exist or is malformed.
+ */
+export function readSquadRegistry(squadDir) {
+    const registryPath = join(squadDir, 'squad-registry.json');
+    if (!storage.existsSync(registryPath))
+        return [];
+    try {
+        const raw = storage.readSync(registryPath) ?? '';
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed))
+            return [];
+        return parsed
+            .filter((e) => typeof e === 'object' && e !== null &&
+            typeof e.name === 'string' &&
+            typeof e.path === 'string');
+    }
+    catch {
+        return [];
+    }
+}
+/**
+ * Overwrite `.squad/squad-registry.json` with the given entries.
+ * Creates the file (and `.squad/` directory) if missing.
+ */
+export function writeSquadRegistry(squadDir, entries) {
+    if (!storage.existsSync(squadDir)) {
+        storage.mkdirSync(squadDir, { recursive: true });
+    }
+    const registryPath = join(squadDir, 'squad-registry.json');
+    storage.writeSync(registryPath, JSON.stringify(entries, null, 2) + '\n');
+}
+/**
+ * Add a peer squad to `.squad/squad-registry.json`.
+ *
+ * Validates that the path resolves to a readable manifest before writing.
+ * Refuses on duplicate name. Accepts both repo-root and `.squad`-suffixed
+ * paths (see `readManifest`).
+ */
+export function addRegistryEntry(squadDir, name, path) {
+    const existing = readSquadRegistry(squadDir);
+    if (existing.some(e => e.name === name)) {
+        return { added: false, reason: 'duplicate-name' };
+    }
+    const manifest = readManifest(path);
+    if (!manifest) {
+        return { added: false, reason: 'invalid-manifest' };
+    }
+    const next = [...existing, { name, path }];
+    writeSquadRegistry(squadDir, next);
+    return { added: true, manifest };
+}
+/**
+ * Remove an entry from `.squad/squad-registry.json` by name.
+ * Returns true if an entry was removed, false if no matching name was found.
+ */
+export function removeRegistryEntry(squadDir, name) {
+    const existing = readSquadRegistry(squadDir);
+    const next = existing.filter(e => e.name !== name);
+    if (next.length === existing.length)
+        return false;
+    writeSquadRegistry(squadDir, next);
+    return true;
 }
 // ============================================================================
 // Delegation
@@ -211,7 +289,7 @@ export function parseIssueStatus(jsonOutput, issueUrl) {
 /** Format discovered squads for terminal display. */
 export function formatDiscoveryTable(squads) {
     if (squads.length === 0) {
-        return 'No squads discovered. Add upstreams with "squad upstream add" or create a squad-registry.json.';
+        return 'No squads discovered. Add a peer with "squad registry add <name> <path>", or an upstream with "squad upstream add".';
     }
     const lines = ['\nDiscovered squads:\n'];
     for (const s of squads) {

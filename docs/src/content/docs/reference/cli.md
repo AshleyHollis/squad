@@ -28,6 +28,8 @@ squad init
 |---------|-------------|:------------------:|
 | `squad` | **Deprecated** — Enter interactive shell (no args). Use `copilot --agent squad` instead. | No |
 | `squad init` | Initialize Squad in the current repo (idempotent — safe to run multiple times) | No |
+| `squad init --client codex` | Initialize Codex discovery, skills, and agent profiles without Copilot-only files | No |
+| `squad init --client all` | Initialize Codex and Copilot surfaces sharing one `.squad/` | No |
 | `squad init --state-backend <type>` | Initialize with a specific state backend (`local`, `orphan`, `two-layer`) | No |
 | `squad init --global` | Create a personal squad in your platform-specific directory | No |
 | `squad init --mode remote <path>` | Initialize linked to a remote team root (dual-root mode) | No |
@@ -38,7 +40,9 @@ squad init
 | `squad start [--tunnel] [--port N] [--command cmd]` | Start Copilot with remote phone access via PTY and WebSocket | No |
 | `squad status` | Show which squad is active and why | Yes |
 | `squad doctor` | Validate squad setup integrity and diagnose issues (alias: `heartbeat`) | Yes |
+| `squad doctor --client <copilot\|codex\|all>` | Validate an explicit client surface | Yes |
 | `squad upgrade` | Upgrade Squad-owned files to latest version | Yes |
+| `squad upgrade --client <copilot\|codex\|all>` | Upgrade and persist an explicit client selection | Yes |
 | `squad upgrade --state-backend <type>` | Migrate state backend (`orphan`, `two-layer`); installs git hooks automatically | Yes |
 | `squad upgrade --migrate-directory` | Rename legacy `.ai-team/` directory to `.squad/` | Yes |
 | `squad triage` | Auto-triage issues and assign to team (primary name; `watch` is an alias) | Yes |

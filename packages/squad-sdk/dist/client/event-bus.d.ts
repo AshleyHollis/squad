@@ -5,7 +5,7 @@
  * to observe all agent sessions from a single subscription point.
  * Decouples event producers (sessions) from consumers (coordinator, Ralph, UI).
  */
-export type SquadEventType = 'session.created' | 'session.destroyed' | 'session.status_changed' | 'session.message' | 'session.tool_call' | 'session.error' | 'agent.milestone' | 'coordinator.routing' | 'pool.health';
+export type SquadEventType = 'session.created' | 'session.destroyed' | 'session.status_changed' | 'session.message' | 'session.tool_call' | 'session.error' | 'session.spawn_fallback' | 'agent.milestone' | 'coordinator.routing' | 'pool.health';
 export interface SquadEvent {
     type: SquadEventType;
     sessionId?: string;

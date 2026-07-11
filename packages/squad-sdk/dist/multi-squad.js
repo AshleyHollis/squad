@@ -14,9 +14,10 @@
  *
  * @module multi-squad
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { FSStorageProvider } from './storage/fs-storage-provider.js';
 import { resolveGlobalSquadPath } from './resolution.js';
+const storage = new FSStorageProvider();
 // ============================================================================
 // Constants
 // ============================================================================
@@ -34,11 +35,11 @@ function squadsJsonPath() {
 /** Read and parse squads.json, returning null if missing or malformed. */
 function loadSquadsConfig() {
     const configPath = squadsJsonPath();
-    if (!fs.existsSync(configPath)) {
+    if (!storage.existsSync(configPath)) {
         return null;
     }
     try {
-        const raw = fs.readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath) ?? '';
         const parsed = JSON.parse(raw);
         if (parsed !== null &&
             typeof parsed === 'object' &&
@@ -57,7 +58,7 @@ function loadSquadsConfig() {
 /** Write squads.json atomically. */
 function saveSquadsConfig(config) {
     const configPath = squadsJsonPath();
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
 }
 /** Validate a squad name: non-empty, no slashes, no dots-only. */
 function validateName(name) {
@@ -90,11 +91,14 @@ export function getSquadRoot() {
 export function resolveSquadPath(name) {
     // Auto-migrate legacy layout if needed
     migrateIfNeeded();
+    // Read squads.json once (previously this was loaded 2–3 times per call:
+    // once via the .active fallback in the resolution chain, again to look
+    // up the entry by name, and a third time via internals).
+    const config = loadSquadsConfig();
     const resolved = name ??
         process.env['SQUAD_NAME'] ??
-        loadSquadsConfig()?.active ??
+        config?.active ??
         DEFAULT_SQUAD;
-    const config = loadSquadsConfig();
     // Look up registered path
     if (config) {
         const entry = config.squads.find((s) => s.name === resolved);
@@ -138,7 +142,7 @@ export function createSquad(name) {
         throw new Error(`Squad "${name}" already exists.`);
     }
     const squadDir = path.join(getSquadRoot(), SQUADS_DIR, name);
-    fs.mkdirSync(squadDir, { recursive: true });
+    storage.mkdirSync(squadDir, { recursive: true });
     config.squads.push({
         name,
         path: squadDir,
@@ -166,8 +170,8 @@ export function deleteSquad(name) {
         throw new Error(`Squad "${name}" not found.`);
     }
     const entry = config.squads[idx];
-    if (entry && fs.existsSync(entry.path)) {
-        fs.rmSync(entry.path, { recursive: true, force: true });
+    if (entry && storage.existsSync(entry.path)) {
+        storage.deleteDirSync(entry.path);
     }
     config.squads.splice(idx, 1);
     saveSquadsConfig(config);
@@ -201,13 +205,13 @@ export function migrateIfNeeded() {
     const root = getSquadRoot();
     const configPath = path.join(root, SQUADS_JSON);
     // If squads.json already exists, no migration needed
-    if (fs.existsSync(configPath)) {
+    if (storage.existsSync(configPath)) {
         return false;
     }
     // Check for legacy ~/.squad directory
     const home = process.env['HOME'] ?? process.env['USERPROFILE'] ?? '';
     const legacyDir = path.join(home, LEGACY_DIR);
-    if (!home || !fs.existsSync(legacyDir) || !fs.statSync(legacyDir).isDirectory()) {
+    if (!home || !storage.existsSync(legacyDir) || !storage.isDirectorySync(legacyDir)) {
         // No legacy layout — bootstrap empty config
         const config = {
             squads: [],

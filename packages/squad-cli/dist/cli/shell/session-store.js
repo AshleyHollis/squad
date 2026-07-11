@@ -5,17 +5,17 @@
  * Each file is named `{safeTimestamp}_{sessionId}.json`.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { safeTimestamp } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, safeTimestamp } from '@bradygaster/squad-sdk';
+const storage = new FSStorageProvider();
 /** 24 hours in milliseconds — sessions older than this are not offered for resume. */
 const RECENT_THRESHOLD_MS = 24 * 60 * 60 * 1000;
-function sessionsDir(teamRoot) {
-    return join(teamRoot, '.squad', 'sessions');
+function sessionsDir(teamRoot, stateDir) {
+    return stateDir ? join(stateDir, 'sessions') : join(teamRoot, '.squad', 'sessions');
 }
 function ensureDir(dir) {
-    if (!existsSync(dir)) {
-        mkdirSync(dir, { recursive: true });
+    if (!storage.existsSync(dir)) {
+        storage.mkdirSync(dir, { recursive: true });
     }
 }
 /**
@@ -36,29 +36,31 @@ export function createSession() {
  * The file is named `{safeTimestamp}_{id}.json` so that lexicographic sorting
  * equals chronological ordering while remaining Windows-safe.
  */
-export function saveSession(teamRoot, session) {
-    const dir = sessionsDir(teamRoot);
+export function saveSession(teamRoot, session, stateDir) {
+    const dir = sessionsDir(teamRoot, stateDir);
     ensureDir(dir);
     session.lastActiveAt = new Date().toISOString();
     // Determine file path — reuse existing file for this session ID if present
     const existing = findSessionFile(dir, session.id);
     const filePath = existing ?? join(dir, `${safeTimestamp()}_${session.id}.json`);
-    writeFileSync(filePath, JSON.stringify(session, null, 2), 'utf-8');
+    storage.writeSync(filePath, JSON.stringify(session, null, 2));
     return filePath;
 }
 /**
  * List all persisted sessions, most recent first.
  */
-export function listSessions(teamRoot) {
-    const dir = sessionsDir(teamRoot);
-    if (!existsSync(dir))
+export function listSessions(teamRoot, stateDir) {
+    const dir = sessionsDir(teamRoot, stateDir);
+    if (!storage.existsSync(dir))
         return [];
-    const files = readdirSync(dir).filter(f => f.endsWith('.json'));
+    const files = storage.listSync(dir).filter(f => f.endsWith('.json'));
     const summaries = [];
     for (const file of files) {
         try {
             const filePath = join(dir, file);
-            const raw = readFileSync(filePath, 'utf-8');
+            const raw = storage.readSync(filePath);
+            if (raw === undefined)
+                continue;
             const data = JSON.parse(raw);
             summaries.push({
                 id: data.id,
@@ -80,28 +82,30 @@ export function listSessions(teamRoot) {
  * Load the most recent session if it was active within the last 24 hours.
  * Returns `null` when no recent session exists.
  */
-export function loadLatestSession(teamRoot) {
-    const sessions = listSessions(teamRoot);
+export function loadLatestSession(teamRoot, stateDir) {
+    const sessions = listSessions(teamRoot, stateDir);
     if (sessions.length === 0)
         return null;
     const latest = sessions[0];
     const age = Date.now() - new Date(latest.lastActiveAt).getTime();
     if (age > RECENT_THRESHOLD_MS)
         return null;
-    return loadSessionById(teamRoot, latest.id);
+    return loadSessionById(teamRoot, latest.id, stateDir);
 }
 /**
  * Load a specific session by ID.
  */
-export function loadSessionById(teamRoot, sessionId) {
-    const dir = sessionsDir(teamRoot);
-    if (!existsSync(dir))
+export function loadSessionById(teamRoot, sessionId, stateDir) {
+    const dir = sessionsDir(teamRoot, stateDir);
+    if (!storage.existsSync(dir))
         return null;
     const filePath = findSessionFile(dir, sessionId);
     if (!filePath)
         return null;
     try {
-        const raw = readFileSync(filePath, 'utf-8');
+        const raw = storage.readSync(filePath);
+        if (raw === undefined)
+            return null;
         const data = JSON.parse(raw);
         // Rehydrate Date objects on messages
         data.messages = data.messages.map(m => ({
@@ -118,7 +122,7 @@ export function loadSessionById(teamRoot, sessionId) {
 // Internal helpers
 // ---------------------------------------------------------------------------
 function findSessionFile(dir, sessionId) {
-    const files = readdirSync(dir);
+    const files = storage.listSync(dir);
     const match = files.find(f => f.includes(sessionId) && f.endsWith('.json'));
     return match ? join(dir, match) : null;
 }

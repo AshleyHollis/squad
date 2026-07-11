@@ -7,7 +7,6 @@
 export interface CopilotBridgeConfig {
     cwd: string;
     agent?: string;
-    copilotPath?: string;
 }
 export declare class CopilotBridge {
     private config;
@@ -19,7 +18,7 @@ export declare class CopilotBridge {
     private initialized;
     constructor(config: CopilotBridgeConfig);
     /** Check if copilot CLI supports ACP stdio mode */
-    static checkCompatibility(copilotPath?: string): Promise<{
+    static checkCompatibility(): Promise<{
         compatible: boolean;
         version: string;
         message: string;

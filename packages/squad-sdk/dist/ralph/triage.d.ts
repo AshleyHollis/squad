@@ -1,3 +1,4 @@
+export { slugify } from '../utils/slugify.js';
 /** Parsed routing rule from routing.md */
 export interface RoutingRule {
     workType: string;

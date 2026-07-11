@@ -34,11 +34,12 @@ const COMMAND_HELP: Record<string, HelpPrinter> = {
     header('init', version, 'Initialize Squad in the current project');
     console.log(`Usage: squad init [options]`);
     console.log(`       squad init --mode remote <team-repo-path>\n`);
-    console.log(`Creates a markdown-based squad layout under .squad/ plus default agent`);
-    console.log(`workflows under .github/. Safe to re-run — existing files are preserved.\n`);
+    console.log(`Creates a client-neutral Squad layout under .squad/ and the selected`);
+    console.log(`Copilot and/or Codex discovery surfaces. Existing files are preserved.\n`);
     console.log(`Options:`);
     console.log(`  ${BOLD}--sdk${RESET}                       Use SDK builder syntax (squad.config.ts)`);
     console.log(`  ${BOLD}--roles${RESET}                     Seed the team with built-in base roles`);
+    console.log(`  ${BOLD}--client <client>${RESET}           copilot|codex|all (default: copilot)`);
     console.log(`  ${BOLD}--global${RESET}                    Initialize in the personal (global) squad directory`);
     console.log(`  ${BOLD}--no-workflows${RESET}              Skip writing GitHub Actions workflows`);
     console.log(`  ${BOLD}--preset <name>${RESET}             Apply a curated preset after init`);
@@ -55,6 +56,7 @@ const COMMAND_HELP: Record<string, HelpPrinter> = {
     console.log(`Use --dry-run to preview changes before applying.\n`);
     console.log(`Options:`);
     console.log(`  ${BOLD}--dry-run${RESET}                   Preview changes without writing`);
+    console.log(`  ${BOLD}--client <client>${RESET}           Override configured copilot|codex|all clients`);
     console.log(`  ${BOLD}--global${RESET}                    Upgrade the personal (global) squad`);
     console.log(`  ${BOLD}--migrate-directory${RESET}         Rename legacy .ai-team/ to .squad/`);
     console.log(`  ${BOLD}--state-backend <type>${RESET}      Migrate to a new backend (orphan|two-layer)`);
@@ -219,8 +221,8 @@ const COMMAND_HELP: Record<string, HelpPrinter> = {
 
   doctor: (version) => {
     header('doctor', version, 'Validate squad setup');
-    console.log(`Usage: squad doctor\n`);
-    console.log(`Checks for required files, valid config, and a reachable Copilot CLI.`);
+    console.log(`Usage: squad doctor [--client copilot|codex|all]\n`);
+    console.log(`Checks required files and tools for the configured prompt clients.`);
     console.log(`Exits non-zero if any required check fails.\n`);
   },
 

@@ -4,8 +4,8 @@
  * CLI entry point lives in src/cli-entry.ts.
  */
 export declare const VERSION: string;
-export { resolveSquad, resolveGlobalSquadPath, resolvePersonalSquadDir, ensurePersonalSquadDir, ensureSquadPath, ensureSquadPathTriple, loadDirConfig, isConsultMode } from './resolution.js';
-export type { SquadDirConfig, ResolvedSquadPaths } from './resolution.js';
+export { resolveSquad, resolveGlobalSquadPath, resolvePersonalSquadDir, ensurePersonalSquadDir, ensureSquadPath, ensureSquadPathTriple, loadDirConfig, isConsultMode, scratchDir, scratchFile, deriveProjectKey, resolveExternalStateDir, resolveSquadHome, ensureSquadHome, resolvePresetsDir, resolveSquadState, clearResolveSquadCache } from './resolution.js';
+export type { ResolvedSquadPaths, SquadDirConfig, SquadStateContext } from './resolution.js';
 export * from './config/index.js';
 export * from './agents/onboarding.js';
 export { resolvePersonalAgents, mergeSessionCast } from './agents/personal.js';
@@ -30,7 +30,7 @@ export * from './runtime/rework.js';
 export { getMeter, getTracer } from './runtime/otel.js';
 export { safeTimestamp } from './utils/safe-timestamp.js';
 export { EventBus as RuntimeEventBus } from './runtime/event-bus.js';
-export { type SquadManifest, type SquadContact, type AcceptedWorkType, type DiscoveredSquad, type CrossSquadIssueOptions, type CrossSquadIssueResult, type CrossSquadWorkStatus, validateManifest, readManifest, discoverSquads, discoverFromUpstreams, discoverFromRegistry, buildDelegationArgs, buildStatusCheckArgs, parseIssueStatus, formatDiscoveryTable, findSquadByName, } from './runtime/cross-squad.js';
+export { type SquadManifest, type SquadContact, type AcceptedWorkType, type DiscoveredSquad, type CrossSquadIssueOptions, type CrossSquadIssueResult, type CrossSquadWorkStatus, type RegistryEntry, type AddRegistryEntryResult, validateManifest, readManifest, discoverSquads, discoverFromUpstreams, discoverFromRegistry, readSquadRegistry, writeSquadRegistry, addRegistryEntry, removeRegistryEntry, buildDelegationArgs, buildStatusCheckArgs, parseIssueStatus, formatDiscoveryTable, findSquadByName, } from './runtime/cross-squad.js';
 export * from './marketplace/index.js';
 export * from './build/index.js';
 export * from './sharing/index.js';
@@ -41,4 +41,13 @@ export { defineTeam, defineAgent, defineBudget, defineRouting, defineCeremony, d
 export type { AgentRef, ScheduleExpression, BuilderModelId, BudgetDefinition, ModelPreference, DefaultsDefinition, TeamDefinition, AgentCapability, AgentDefinition, RoutingRule as BuilderRoutingRule, RoutingDefinition, CeremonyDefinition, HooksDefinition, CastingDefinition, TelemetryDefinition, SkillDefinition as BuilderSkillDefinition, SkillTool as BuilderSkillTool, SquadSDKConfig, } from './builders/index.js';
 export * from './roles/index.js';
 export * from './platform/index.js';
+export * from './storage/index.js';
+export * from './memory/index.js';
+export type { StateBackend, StateBackendType, StateBackendConfig } from './state-backend.js';
+export { WorktreeBackend, GitNotesBackend, OrphanBranchBackend, TwoLayerBackend, CircuitBreaker, GitExecError, resolveStateBackend, validateStateKey, StateBackendStorageAdapter, verifyStateBackend } from './state-backend.js';
+export type { PromoteNotesResult } from './state-backend.js';
+export { addSquadStateGitignoreBlock, removeSquadStateGitignoreBlock, SQUAD_STATE_GITIGNORE_OPEN_MARKER, SQUAD_STATE_GITIGNORE_CLOSE_MARKER } from './config/gitignore-state.js';
+export { StateError, NotFoundError, ParseError, WriteConflictError, ProviderError, COLLECTION_PATHS, resolveCollectionPath, createAgentHandle, AgentsCollection, ConfigCollection, DecisionsCollection, LogCollection, RoutingCollection, SkillsCollection, TeamCollection, TemplatesCollection, SquadState, } from './state/index.js';
+export type { ConfigFileData } from './state/index.js';
+export type { Agent, Decision, LogEntry, RoutingConfigRule, SquadStateConfig, StateErrorKind, TeamMember, Template, CollectionEntityMap, CollectionName, AgentHandle, CollectionPathResolver, } from './state/index.js';
 //# sourceMappingURL=index.d.ts.map

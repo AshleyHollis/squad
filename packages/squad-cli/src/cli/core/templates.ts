@@ -317,6 +317,23 @@ export const TEMPLATE_MANIFEST: TemplateFile[] = [
     overwriteOnUpgrade: true,
     description: 'Init Mode two-phase protocol — propose team (Phase 1) then create .squad/ scaffolding (Phase 2)',
   },
+  ...[
+    'squad-prd',
+    'squad-feature',
+    'plain-language-interview',
+    'architecture-design',
+    'feature-design',
+    'feature-state-tracking',
+    'roadmap-planning',
+    'task-decomposition-format',
+    'task-workflow-selection',
+    'worktree-lifecycle',
+  ].map((name): TemplateFile => ({
+    source: `skills/${name}/SKILL.md`,
+    destination: `../.github/skills/${name}/SKILL.md`,
+    overwriteOnUpgrade: true,
+    description: `Squad ${name} workflow skill`,
+  })),
 
   // Session init reference (squad-owned, coordinator reads at session start)
   {
@@ -405,7 +422,7 @@ export function getTemplatesDir(): string {
   let dir = dirname(currentFile);
   for (let i = 0; i < 6; i++) {
     const candidate = join(dir, 'templates');
-    if (storage.existsSync(candidate)) return candidate;
+    if (storage.existsSync(join(candidate, 'squad.agent.md.template'))) return candidate;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;

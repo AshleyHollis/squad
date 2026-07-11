@@ -79,7 +79,15 @@ export interface CrossSquadWorkStatus {
 export declare function validateManifest(data: unknown): data is SquadManifest;
 /**
  * Read and parse a squad manifest from a directory path.
+ *
  * Looks for `.squad/manifest.json` relative to the given root.
+ *
+ * **Dual-path acceptance:** If `repoPath` already ends in `.squad` (or
+ * `.squad/` / `.squad\`), the trailing segment is stripped before the
+ * lookup so both the repo root AND the `.squad` directory work as input.
+ * This matches how users naturally describe a squad in registry/upstream
+ * configuration ("point me at their `.squad/` dir" vs "point me at their
+ * repo root") without forcing one form.
  */
 export declare function readManifest(repoPath: string): SquadManifest | null;
 /**
@@ -97,6 +105,45 @@ export declare function discoverFromRegistry(registryPath: string): DiscoveredSq
  * Checks upstreams first, then a registry file if present.
  */
 export declare function discoverSquads(squadDir: string): DiscoveredSquad[];
+/** A single entry in `.squad/squad-registry.json`. */
+export interface RegistryEntry {
+    /** Identifier within this repo's registry. Unique. */
+    name: string;
+    /** Filesystem path to the peer squad (repo root OR its .squad dir). */
+    path: string;
+}
+/**
+ * Read `.squad/squad-registry.json` and return its entries.
+ * Returns an empty array if the file does not exist or is malformed.
+ */
+export declare function readSquadRegistry(squadDir: string): RegistryEntry[];
+/**
+ * Overwrite `.squad/squad-registry.json` with the given entries.
+ * Creates the file (and `.squad/` directory) if missing.
+ */
+export declare function writeSquadRegistry(squadDir: string, entries: RegistryEntry[]): void;
+/** Result of `addRegistryEntry`. */
+export interface AddRegistryEntryResult {
+    /** True if a new entry was written. */
+    added: boolean;
+    /** Reason if not added: 'duplicate-name' | 'invalid-manifest'. */
+    reason?: 'duplicate-name' | 'invalid-manifest';
+    /** The manifest validated against the path (when added). */
+    manifest?: SquadManifest;
+}
+/**
+ * Add a peer squad to `.squad/squad-registry.json`.
+ *
+ * Validates that the path resolves to a readable manifest before writing.
+ * Refuses on duplicate name. Accepts both repo-root and `.squad`-suffixed
+ * paths (see `readManifest`).
+ */
+export declare function addRegistryEntry(squadDir: string, name: string, path: string): AddRegistryEntryResult;
+/**
+ * Remove an entry from `.squad/squad-registry.json` by name.
+ * Returns true if an entry was removed, false if no matching name was found.
+ */
+export declare function removeRegistryEntry(squadDir: string, name: string): boolean;
 /**
  * Build the CLI args for creating a cross-squad issue via `gh issue create`.
  * Returns the argument array (does not execute — callers run the command).

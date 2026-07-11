@@ -6,7 +6,7 @@
  *
  * Shadows live at: .squad/agents/{name}/history.md
  */
-import * as fs from 'fs/promises';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import * as path from 'path';
 import { ConfigurationError } from '../adapter/errors.js';
 // ---------------------------------------------------------------------------
@@ -15,7 +15,7 @@ import { ConfigurationError } from '../adapter/errors.js';
 //
 // Two layers of protection:
 //   1. In-process async mutex (handles concurrent agents in one Node.js process)
-//   2. Atomic writes via temp-file + rename (prevents partial reads)
+//   2. Write via StorageProvider (implementation determines durability guarantees)
 // ---------------------------------------------------------------------------
 /**
  * Per-file async mutex.  Keyed by resolved file path so concurrent calls
@@ -56,21 +56,13 @@ async function withFileLock(filePath, fn) {
     }
 }
 /**
- * Write a file atomically by writing to a temp file then renaming.
- * Prevents concurrent readers from seeing partial content.
+ * Write file content via the StorageProvider abstraction.
+ * Previously used temp-file + rename for atomicity; now delegates to
+ * StorageProvider.write(). Race condition tracked in #479.
  * @private
  */
-async function atomicWriteFile(filePath, content) {
-    const tmpPath = `${filePath}.${process.pid}.tmp`;
-    try {
-        await fs.writeFile(tmpPath, content, 'utf-8');
-        await fs.rename(tmpPath, filePath);
-    }
-    catch (err) {
-        // Clean up temp file on failure
-        await fs.unlink(tmpPath).catch(() => { });
-        throw err;
-    }
+async function atomicWriteFile(storage, filePath, content) {
+    await storage.write(filePath, content);
 }
 /**
  * Create a history shadow for an agent.
@@ -84,20 +76,15 @@ async function atomicWriteFile(filePath, content) {
  * @param initialContext - Initial context to seed the history
  * @returns Path to created history shadow
  */
-export async function createHistoryShadow(teamRoot, agentName, initialContext) {
+export async function createHistoryShadow(teamRoot, agentName, initialContext, storage = new FSStorageProvider()) {
     try {
         const shadowDir = path.join(teamRoot, '.squad', 'agents', agentName);
         const shadowPath = path.join(shadowDir, 'history.md');
-        // Ensure directory exists
-        await fs.mkdir(shadowDir, { recursive: true });
         // Check if shadow already exists
-        try {
-            await fs.access(shadowPath);
+        // StorageProvider.write() creates parent dirs, so no explicit mkdir needed
+        if (await storage.exists(shadowPath)) {
             // Shadow exists, return path without overwriting
             return shadowPath;
-        }
-        catch {
-            // Shadow doesn't exist, create it
         }
         // Create initial shadow content
         const timestamp = new Date().toISOString();
@@ -132,7 +119,7 @@ ${initialContext || 'No initial context provided.'}
 
 <!-- Important files, documentation, or external resources -->
 `;
-        await fs.writeFile(shadowPath, initialContent, 'utf-8');
+        await storage.write(shadowPath, initialContent);
         return shadowPath;
     }
     catch (error) {
@@ -155,23 +142,20 @@ ${initialContext || 'No initial context provided.'}
  * @param section - Section to append to
  * @param content - Content to append
  */
-export async function appendToHistory(teamRoot, agentName, section, content) {
+export async function appendToHistory(teamRoot, agentName, section, content, storage = new FSStorageProvider()) {
     try {
         const shadowPath = path.join(teamRoot, '.squad', 'agents', agentName, 'history.md');
         // Acquire file lock before the read-modify-write cycle (#479)
         await withFileLock(shadowPath, async () => {
             // Read existing history (inside lock to prevent races)
-            let historyContent;
-            try {
-                historyContent = await fs.readFile(shadowPath, 'utf-8');
-            }
-            catch (error) {
+            const historyContent = await storage.read(shadowPath);
+            if (historyContent === undefined) {
                 throw new ConfigurationError(`History shadow not found for agent '${agentName}'. Create it first with createHistoryShadow().`, {
                     agentName,
                     operation: 'appendToHistory',
                     timestamp: new Date(),
                     metadata: { shadowPath },
-                }, error instanceof Error ? error : undefined);
+                });
             }
             // Find section or create it
             const sectionHeader = `## ${section}`;
@@ -191,8 +175,8 @@ export async function appendToHistory(teamRoot, agentName, section, content) {
                 // Section doesn't exist, create it at the end
                 updatedContent = historyContent.trimEnd() + `\n\n${sectionHeader}${entry}`;
             }
-            // Atomic write: temp file + rename prevents partial reads
-            await atomicWriteFile(shadowPath, updatedContent);
+            // Write via StorageProvider (serialized by in-process file lock)
+            await atomicWriteFile(storage, shadowPath, updatedContent);
         });
     }
     catch (error) {
@@ -214,14 +198,27 @@ export async function appendToHistory(teamRoot, agentName, section, content) {
  * @param agentName - Name of the agent
  * @returns Parsed history with sections
  */
-export async function readHistory(teamRoot, agentName) {
+export async function readHistory(teamRoot, agentName, storage = new FSStorageProvider(), state) {
     try {
         const shadowPath = path.join(teamRoot, '.squad', 'agents', agentName, 'history.md');
+        // Use SquadState agents collection when available
         let historyContent;
-        try {
-            historyContent = await fs.readFile(shadowPath, 'utf-8');
+        if (state) {
+            try {
+                const entries = await state.agents.get(agentName).history();
+                // If entries were returned, the file exists; read raw content via SP
+                // (ParsedHistory needs the full content, not just entries)
+                historyContent = await storage.read(shadowPath);
+            }
+            catch {
+                // Agent not found via state — fall through to raw SP
+                historyContent = await storage.read(shadowPath);
+            }
         }
-        catch (error) {
+        else {
+            historyContent = await storage.read(shadowPath);
+        }
+        if (historyContent === undefined) {
             // Shadow doesn't exist yet, return empty
             return {
                 fullContent: '',
@@ -264,15 +261,9 @@ export async function readHistory(teamRoot, agentName) {
  * @param agentName - Name of the agent
  * @returns True if shadow exists
  */
-export async function shadowExists(teamRoot, agentName) {
-    try {
-        const shadowPath = path.join(teamRoot, '.squad', 'agents', agentName, 'history.md');
-        await fs.access(shadowPath);
-        return true;
-    }
-    catch {
-        return false;
-    }
+export async function shadowExists(teamRoot, agentName, storage = new FSStorageProvider()) {
+    const shadowPath = path.join(teamRoot, '.squad', 'agents', agentName, 'history.md');
+    return storage.exists(shadowPath);
 }
 /**
  * Delete a history shadow for an agent.
@@ -280,10 +271,10 @@ export async function shadowExists(teamRoot, agentName) {
  * @param teamRoot - Path to team root directory
  * @param agentName - Name of the agent
  */
-export async function deleteHistoryShadow(teamRoot, agentName) {
+export async function deleteHistoryShadow(teamRoot, agentName, storage = new FSStorageProvider()) {
     try {
         const shadowPath = path.join(teamRoot, '.squad', 'agents', agentName, 'history.md');
-        await fs.unlink(shadowPath);
+        await storage.delete(shadowPath);
     }
     catch (error) {
         throw new ConfigurationError(`Failed to delete history shadow for agent '${agentName}': ${error instanceof Error ? error.message : String(error)}`, {

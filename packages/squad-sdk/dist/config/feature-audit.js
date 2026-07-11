@@ -64,7 +64,7 @@ function checkHooks(config) {
 }
 function checkTools(_config) {
     // Tools are registered at runtime via ToolRegistry
-    return { name: 'tools', status: 'complete', notes: 'ToolRegistry with 5 built-in squad tools', riskLevel: 'low' };
+    return { name: 'tools', status: 'complete', notes: 'ToolRegistry with 17 built-in tools including runtime state tools', riskLevel: 'low' };
 }
 function checkStreaming(_config) {
     // Streaming pipeline exists in runtime/streaming.ts

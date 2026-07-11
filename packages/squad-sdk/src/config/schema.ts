@@ -5,6 +5,8 @@
 
 export interface SquadConfig {
   version: string;
+  /** Prompt-native clients whose project artifacts should be scaffolded. */
+  clients?: AgentClient[];
   team: TeamConfig;
   routing: RoutingConfig;
   models: ModelConfig;
@@ -13,6 +15,8 @@ export interface SquadConfig {
   ceremonies?: CeremonyConfig[];
   plugins?: PluginConfig;
 }
+
+export type AgentClient = 'copilot' | 'codex';
 
 export interface TeamConfig {
   name: string;
@@ -56,6 +60,17 @@ export interface ModelConfig {
   agentOverrides?: Record<string, string>;
   agentReasoningEffortOverrides?: Record<string, string>;
   taskTypeMapping?: Record<string, string>;
+  /** Client-specific model policy layered over the shared model configuration. */
+  clientOverrides?: Partial<Record<AgentClient, ClientModelConfig>>;
+}
+
+export interface ClientModelConfig {
+  default?: string;
+  defaultReasoningEffort?: string;
+  agentOverrides?: Record<string, string>;
+  agentReasoningEffortOverrides?: Record<string, string>;
+  /** Omit model pins from generated profiles and inherit the active client session. */
+  inheritSession?: boolean;
 }
 
 export interface HooksConfig {
@@ -81,6 +96,7 @@ export interface PluginConfig {
 
 export const DEFAULT_CONFIG: SquadConfig = {
   version: '0.6.0',
+  clients: ['copilot'],
   team: {
     name: 'Default Squad',
     description: 'A Squad team',
@@ -105,6 +121,7 @@ export function defineConfig(config: Partial<SquadConfig>): SquadConfig {
   return {
     ...DEFAULT_CONFIG,
     ...config,
+    clients: config.clients ?? DEFAULT_CONFIG.clients,
     team: {
       ...DEFAULT_CONFIG.team,
       ...config.team,
@@ -129,6 +146,9 @@ export function validateConfig(config: unknown): config is SquadConfig {
   const c = config as Partial<SquadConfig>;
   
   if (typeof c.version !== 'string') return false;
+  if (c.clients !== undefined && (
+    !Array.isArray(c.clients) || c.clients.some(client => client !== 'copilot' && client !== 'codex')
+  )) return false;
   if (!c.team || typeof c.team.name !== 'string') return false;
   if (!c.routing || !Array.isArray(c.routing.rules)) return false;
   if (!c.models || typeof c.models.default !== 'string') return false;

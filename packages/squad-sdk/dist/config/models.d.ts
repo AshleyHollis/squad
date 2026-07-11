@@ -6,7 +6,9 @@
  *
  * @module config/models
  */
+import type { StorageProvider } from '../storage/index.js';
 import type { ModelId, ModelTier } from '../runtime/config.js';
+import type { SquadReasoningEffort } from '../adapter/types.js';
 /**
  * Per-token pricing in USD.
  */
@@ -38,28 +40,13 @@ export interface ModelInfo {
     speed?: number;
     /** Per-token pricing in USD (if known) */
     pricing?: ModelPricing;
-    /**
-     * True if Copilot has deprecated this model (e.g., gpt-5.2-codex, claude-sonnet-4).
-     * Deprecated models stay in the catalog so existing user references don't break,
-     * but are excluded from default fallback chains.
-     */
-    deprecated?: boolean;
 }
 /**
  * Full model catalog from squad.agent.md.
  */
 export declare const MODEL_CATALOG: ModelInfo[];
 /**
- * Default fallback chains per tier.
- *
- * Ordering principle: latest first, with the user's preferred flagship leading each
- * chain. GPT-5.5 leads premium and standard per explicit user preference. Deprecated
- * models (gpt-5.2*, gpt-5.1*, claude-sonnet-4) are excluded from chains but kept in
- * MODEL_CATALOG for backwards compatibility with existing user config references.
- *
- * Caveat: GPT-5.5 vision capability is not documented in Copilot's model page.
- * Visual/vision-required tasks should set a charter preference (`claude-opus-4.7`)
- * to avoid silent vision degradation when GPT-5.5 is tried first.
+ * Default fallback chains per tier from squad.agent.md.
  */
 export declare const DEFAULT_FALLBACK_CHAINS: Record<ModelTier, ModelId[]>;
 /**
@@ -186,6 +173,8 @@ export interface ModelPreferenceConfig {
     defaultModel?: string;
     agentModelOverrides?: Record<string, string>;
     economyMode?: boolean;
+    defaultReasoningEffort?: string;
+    agentReasoningEffortOverrides?: Record<string, string>;
 }
 /**
  * Reads the economy mode setting from `.squad/config.json`.
@@ -193,7 +182,7 @@ export interface ModelPreferenceConfig {
  * @param squadDir - Path to the `.squad/` directory
  * @returns True if economyMode is enabled, false otherwise
  */
-export declare function readEconomyMode(squadDir: string): boolean;
+export declare function readEconomyMode(squadDir: string, storage?: StorageProvider): boolean;
 /**
  * Writes the economy mode setting to `.squad/config.json`.
  * Merges with existing config — does not overwrite other fields.
@@ -201,21 +190,29 @@ export declare function readEconomyMode(squadDir: string): boolean;
  * @param squadDir - Path to the `.squad/` directory
  * @param enabled - Whether economy mode should be enabled
  */
-export declare function writeEconomyMode(squadDir: string, enabled: boolean): void;
+export declare function writeEconomyMode(squadDir: string, enabled: boolean, storage?: StorageProvider): void;
 /**
  * Reads the persistent model preference from `.squad/config.json`.
  *
  * @param squadDir - Path to the `.squad/` directory
  * @returns The defaultModel string if set, or null
  */
-export declare function readModelPreference(squadDir: string): string | null;
+export declare function readModelPreference(squadDir: string, storage?: StorageProvider): string | null;
+/**
+ * Read the active Copilot CLI model when the host exposes it.
+ *
+ * The explicit environment value wins, followed by COPILOT_HOME and the
+ * conventional per-user settings file. Callers opt into this lookup so the
+ * normal model resolver remains deterministic in non-Copilot clients.
+ */
+export declare function readCopilotSessionModel(storage?: StorageProvider): string | null;
 /**
  * Reads per-agent model overrides from `.squad/config.json`.
  *
  * @param squadDir - Path to the `.squad/` directory
  * @returns Record of agent name → model ID, or empty object
  */
-export declare function readAgentModelOverrides(squadDir: string): Record<string, string>;
+export declare function readAgentModelOverrides(squadDir: string, storage?: StorageProvider): Record<string, string>;
 /**
  * Writes a persistent model preference to `.squad/config.json`.
  * Merges with existing config — does not overwrite other fields.
@@ -223,7 +220,7 @@ export declare function readAgentModelOverrides(squadDir: string): Record<string
  * @param squadDir - Path to the `.squad/` directory
  * @param model - Model ID to persist, or null to clear
  */
-export declare function writeModelPreference(squadDir: string, model: string | null): void;
+export declare function writeModelPreference(squadDir: string, model: string | null, storage?: StorageProvider): void;
 /**
  * Writes per-agent model overrides to `.squad/config.json`.
  * Merges with existing config — does not overwrite other fields.
@@ -231,43 +228,106 @@ export declare function writeModelPreference(squadDir: string, model: string | n
  * @param squadDir - Path to the `.squad/` directory
  * @param overrides - Record of agent name → model ID, or null to clear
  */
-export declare function writeAgentModelOverrides(squadDir: string, overrides: Record<string, string> | null): void;
+export declare function writeAgentModelOverrides(squadDir: string, overrides: Record<string, string> | null, storage?: StorageProvider): void;
 /**
- * Reads the user's active Copilot CLI model selection.
- *
- * Source order matches Copilot CLI's own resolution priority (`--model` flag
- * is process-local and not visible here, so we skip it):
- *   1. `COPILOT_MODEL` env var
- *   2. `$COPILOT_HOME/settings.json` `model` key (if `COPILOT_HOME` set)
- *   3. `~/.copilot/settings.json` `model` key
- *
- * In-session model picker changes are not exposed by Copilot CLI to skills
- * and cannot be detected here; users who change models mid-session must
- * persist that choice via `.squad/config.json` defaultModel or a chat
- * directive ("use gpt-5.5").
- *
- * @returns The Copilot session model if discoverable, otherwise null.
+ * Valid reasoning effort levels, ordered from lowest to highest.
+ * "auto" is a permitted stored sentinel that resolvers treat as "not set".
+ * Canonical runtime list — import this instead of duplicating. The `satisfies`
+ * clause keeps it in lock-step with the canonical {@link SquadReasoningEffort} type.
  */
-export declare function readCopilotSessionModel(): string | null;
+export declare const VALID_REASONING_EFFORTS: readonly ["low", "medium", "high", "xhigh"];
+/** Canonical reasoning-effort union (alias of {@link SquadReasoningEffort}). */
+export type ValidReasoningEffort = SquadReasoningEffort;
 /**
- * Resolves the effective model for an agent spawn using the 6-layer hierarchy:
- *   Layer 0: Persistent config (.squad/config.json defaultModel + per-agent overrides)
+ * Clamp a requested reasoning effort to the highest level supported by the model.
+ *
+ * If the model does not support reasoning effort at all (empty or missing
+ * supportedEfforts), returns undefined. If the requested effort is within
+ * the model's supported range, returns it unchanged. Otherwise, returns the
+ * highest effort the model supports.
+ *
+ * Deliberate: when the requested effort is *below* the model's minimum
+ * supported level (e.g. "low" against a model that only supports ["high"]),
+ * it is clamped UP to that minimum so a reasoning-capable model always
+ * receives a valid level rather than undefined. This upward clamp is
+ * intentional — see the clampReasoningEffort tests in model-preference.test.ts.
+ *
+ * @param requested - The reasoning effort the user/charter requested
+ * @param supportedEfforts - The model's supportedReasoningEfforts from listModels()
+ * @returns The clamped effort, or undefined if the model doesn't support reasoning effort
+ */
+export declare function clampReasoningEffort(requested: string | undefined, supportedEfforts: string[] | undefined): string | undefined;
+/**
+ * Reads the persistent reasoning effort preference from `.squad/config.json`.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @returns The defaultReasoningEffort string if set, or null
+ */
+export declare function readReasoningEffort(squadDir: string, storage?: StorageProvider): string | null;
+/**
+ * Reads per-agent reasoning effort overrides from `.squad/config.json`.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @returns Record of agent name → reasoning effort, or empty object
+ */
+export declare function readAgentReasoningEffortOverrides(squadDir: string, storage?: StorageProvider): Record<string, string>;
+/**
+ * Writes a persistent reasoning effort preference to `.squad/config.json`.
+ * Merges with existing config — does not overwrite other fields.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @param effort - Reasoning effort to persist, or null to clear
+ */
+export declare function writeReasoningEffort(squadDir: string, effort: string | null, storage?: StorageProvider): void;
+/**
+ * Writes per-agent reasoning effort overrides to `.squad/config.json`.
+ * Merges with existing config — does not overwrite other fields.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @param overrides - Record of agent name → reasoning effort, or null to clear
+ */
+export declare function writeAgentReasoningEffortOverrides(squadDir: string, overrides: Record<string, string> | null, storage?: StorageProvider): void;
+/**
+ * Resolves the effective reasoning effort for an agent spawn.
+ * Uses a layered priority system matching the model resolution pattern:
+ *   Layer 0a: Per-agent persistent override (.squad/config.json agentReasoningEffortOverrides)
+ *   Layer 0b: Global persistent config (.squad/config.json defaultReasoningEffort)
+ *   Layer 1: Spawn-time override (caller-provided)
+ *   Layer 2: Charter preference (agent's ## Model → **Reasoning Effort:** field)
+ *   Layer 3: Default (undefined — let SDK/API decide)
+ *
+ * The value "auto" at any layer is treated as "not set" and falls through.
+ *
+ * When `supportedEfforts` is provided (from the model's capabilities via
+ * listModels()), the resolved effort is clamped to the highest level the
+ * model supports. This prevents API errors when a user requests e.g.
+ * "xhigh" on a model that only supports up to "high".
+ *
+ * @param options - Resolution inputs
+ * @returns Resolved reasoning effort string, or undefined if unset
+ */
+export declare function resolveReasoningEffort(options: {
+    agentName?: string;
+    squadDir?: string;
+    spawnOverride?: string | null;
+    charterPreference?: string | null;
+    /** Model's supportedReasoningEfforts from listModels(). When provided, clamps the result. */
+    supportedEfforts?: string[];
+    storage?: StorageProvider;
+}): string | undefined;
+/**
+ * Resolves the effective model for an agent spawn using the 5-layer hierarchy:
+ *   Layer 0: Persistent config (.squad/config.json defaultModel)
  *   Layer 1: Session-wide user directive ("always use opus")
- *   Layer 1.5: Copilot CLI session model (COPILOT_MODEL or ~/.copilot/settings.json)
  *   Layer 2: Charter preference (agent's ## Model section)
  *   Layer 3: Task-aware auto-selection (code → sonnet, docs → haiku)
  *   Layer 4: Default (claude-haiku-4.5)
  *
  * Per-agent overrides from config.json take priority over the global defaultModel.
  *
- * Layer 1.5 lets squad inherit the host CLI's selected model without forcing
- * the user to duplicate it in `.squad/config.json`. Squad's explicit layers
- * (0–1) still win when they exist.
- *
  * Economy mode modifier: when active (via economyMode option or config.json),
  * shifts model selection at Layer 3 and Layer 4 to cheaper alternatives per
- * ECONOMY_MODEL_MAP. Explicit layers (0–2 and Layer 1.5 host directive) are
- * never overridden.
+ * ECONOMY_MODEL_MAP. Layers 0–2 (explicit user preferences) are never overridden.
  *
  * @param options - Resolution inputs
  * @returns Resolved model ID
@@ -280,12 +340,7 @@ export declare function resolveModel(options: {
     taskModel?: string | null;
     /** When true, apply economy mode substitution at Layer 3/4. Overrides config. */
     economyMode?: boolean;
-    /**
-     * When true, opt INTO Copilot CLI host session model auto-detection
-     * (reads `COPILOT_MODEL` env / `~/.copilot/settings.json`). Defaults to
-     * false so the function stays a pure resolver — production call sites
-     * explicitly opt in.
-     */
-    detectHostSession?: boolean;
+    /** Storage provider for config file access. */
+    storage?: StorageProvider;
 }): string;
 //# sourceMappingURL=models.d.ts.map

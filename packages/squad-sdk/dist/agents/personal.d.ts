@@ -8,6 +8,7 @@
  * @module agents/personal
  */
 import { AgentManifest } from '../config/agent-source.js';
+import type { StorageProvider } from '../storage/storage-provider.js';
 /** Metadata tag for personal agents in a session cast */
 export interface PersonalAgentMeta {
     /** Always 'personal' for personal squad agents */
@@ -25,7 +26,7 @@ export type PersonalAgentManifest = AgentManifest & {
  * Discover personal agents from the user's personal squad directory.
  * Returns empty array if personal squad is disabled or doesn't exist.
  */
-export declare function resolvePersonalAgents(): Promise<PersonalAgentManifest[]>;
+export declare function resolvePersonalAgents(storage?: StorageProvider): Promise<PersonalAgentManifest[]>;
 /**
  * Merge personal agents into a project session cast.
  * Personal agents are tagged with origin: 'personal' and ghost protocol is enforced.

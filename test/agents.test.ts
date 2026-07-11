@@ -180,7 +180,7 @@ describe('Per-Agent Model Selection (M1-9)', () => {
 
       expect(result.model).toBe('claude-haiku-4.5');
       expect(result.tier).toBe('fast');
-      expect(result.fallbackChain).toContain('gpt-5.4-mini');
+      expect(result.fallbackChain).toContain('gpt-5.1-codex-mini');
     });
   });
 
@@ -325,8 +325,6 @@ describe('Per-Agent Model Selection (M1-9)', () => {
       const result = resolveModel(options);
 
       expect(result.fallbackChain).toEqual([
-        'gpt-5.5',
-        'claude-opus-4.7',
         'claude-opus-4.6',
         'claude-opus-4.6-fast',
         'claude-opus-4.5',
@@ -342,11 +340,12 @@ describe('Per-Agent Model Selection (M1-9)', () => {
       const result = resolveModel(options);
 
       expect(result.fallbackChain).toEqual([
-        'gpt-5.5',
         'claude-sonnet-4.6',
-        'claude-sonnet-4.5',
         'gpt-5.4',
+        'claude-sonnet-4.5',
         'gpt-5.3-codex',
+        'claude-sonnet-4',
+        'gpt-5.2',
       ]);
     });
 
@@ -359,8 +358,7 @@ describe('Per-Agent Model Selection (M1-9)', () => {
 
       expect(result.fallbackChain).toEqual([
         'claude-haiku-4.5',
-        'gpt-5.4-mini',
-        'gpt-5.4-nano',
+        'gpt-5.1-codex-mini',
         'gpt-4.1',
         'gpt-5-mini',
       ]);

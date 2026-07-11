@@ -1,0 +1,5 @@
+AGENTS.md
+.agents/skills/squad/SKILL.md
+.codex/agents/spec-prd.toml
+.github/agents/squad.agent.md
+.github/skills/squad/SKILL.md

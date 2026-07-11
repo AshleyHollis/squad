@@ -2,8 +2,9 @@
  * M5-1: Export command (squad export)
  * Exports Squad configuration as a portable bundle.
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { join, basename } from 'node:path';
+const storage = new FSStorageProvider();
 const SECRET_PATTERNS = [
     /token[=:]\s*['"]?[A-Za-z0-9_\-]{20,}/gi,
     /secret[=:]\s*['"]?[A-Za-z0-9_\-]{20,}/gi,
@@ -36,28 +37,28 @@ export function anonymizeContent(content) {
 }
 function readTeamConfig(projectDir) {
     const teamFile = join(projectDir, '.ai-team', 'team.md');
-    if (existsSync(teamFile)) {
-        return { teamFile: readFileSync(teamFile, 'utf-8') };
+    if (storage.existsSync(teamFile)) {
+        return { teamFile: storage.readSync(teamFile) ?? '' };
     }
     return {};
 }
 function readAgents(projectDir) {
     const agentsDir = join(projectDir, '.github', 'agents');
-    if (!existsSync(agentsDir))
+    if (!storage.existsSync(agentsDir))
         return [];
-    return readdirSync(agentsDir)
-        .filter(f => f.endsWith('.md'))
-        .map(f => {
-        const content = readFileSync(join(agentsDir, f), 'utf-8');
+    return storage.listSync(agentsDir)
+        .filter((f) => f.endsWith('.md'))
+        .map((f) => {
+        const content = storage.readSync(join(agentsDir, f)) ?? '';
         const name = basename(f, '.md').replace('.agent', '');
         return { name, role: name, content };
     });
 }
 function readRoutingRules(projectDir) {
     const routingFile = join(projectDir, '.ai-team', 'routing.md');
-    if (!existsSync(routingFile))
+    if (!storage.existsSync(routingFile))
         return [];
-    const content = readFileSync(routingFile, 'utf-8');
+    const content = storage.readSync(routingFile) ?? '';
     const rules = [];
     const lines = content.split('\n');
     for (const line of lines) {
@@ -88,17 +89,16 @@ export function exportSquadConfig(projectDir, options) {
             { dir: join(projectDir, '.squad', 'skills'), layout: 'nested' },
             { dir: join(projectDir, '.ai-team', 'skills'), layout: 'flat' },
         ];
-        const source = skillSources.find(({ dir }) => existsSync(dir));
+        const source = skillSources.find(({ dir }) => storage.existsSync(dir));
         if (source) {
             if (source.layout === 'nested') {
-                const skillDirs = readdirSync(source.dir, { withFileTypes: true })
-                    .filter(entry => entry.isDirectory() && existsSync(join(source.dir, entry.name, 'SKILL.md')))
-                    .map(entry => entry.name);
+                const skillDirs = storage.listSync(source.dir)
+                    .filter((entry) => storage.isDirectorySync(join(source.dir, entry)) && storage.existsSync(join(source.dir, entry, 'SKILL.md')));
                 skills.push(...skillDirs);
             }
             else {
-                const skillFiles = readdirSync(source.dir).filter(f => f.endsWith('.md'));
-                skills.push(...skillFiles.map(f => basename(f, '.md')));
+                const skillFiles = storage.listSync(source.dir).filter((f) => f.endsWith('.md'));
+                skills.push(...skillFiles.map((f) => basename(f, '.md')));
             }
         }
     }
@@ -108,11 +108,21 @@ export function exportSquadConfig(projectDir, options) {
             content: anonymizeContent(a.content),
         }));
     }
+    // Read raw routing file content
+    const routingFile = join(projectDir, '.ai-team', 'routing.md');
+    let routingFileContent;
+    if (storage.existsSync(routingFile)) {
+        routingFileContent = storage.readSync(routingFile) ?? undefined;
+        if (opts.anonymize && routingFileContent) {
+            routingFileContent = anonymizeContent(routingFileContent);
+        }
+    }
     const bundle = {
         config: opts.anonymize ? {} : config,
         agents,
         skills,
         routingRules,
+        routingFile: routingFileContent,
         metadata: {
             version: '1.0.0',
             timestamp: new Date().toISOString(),

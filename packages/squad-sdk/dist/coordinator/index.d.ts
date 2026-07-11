@@ -8,6 +8,7 @@
 export { SquadCoordinator, type SquadCoordinatorOptions, type CoordinatorResult, type SpawnStrategy, type CoordinatorContext, } from './coordinator.js';
 export { DirectResponseHandler, type DirectResponseResult, type DirectResponseCategory, type DirectResponsePattern, } from './direct-response.js';
 export { spawnParallel, aggregateSessionEvents, type AgentSpawnConfig, type SpawnResult, type FanOutDependencies, } from './fan-out.js';
+export { detectSpawnBackend, detectSpawnPlatform, truncateSessionName, buildSessionName, TaskSpawnBackend, SessionSpawnBackend, type SpawnBackend, type SpawnPlatform, type SpawnRequest, type SpawnHandle, type SpawnedSession, type CreateSessionFn, type SessionSpawnOptions, } from './spawn-backend.js';
 export { selectResponseTier, getTier, type TierName, type TierContext, type ModelTierSuggestion, } from './response-tiers.js';
 import type { SquadClient } from '../client/index.js';
 import type { EventBus } from '../runtime/event-bus.js';

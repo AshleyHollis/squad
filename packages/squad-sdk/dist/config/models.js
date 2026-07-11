@@ -6,25 +6,14 @@
  *
  * @module config/models
  */
-import { readFileSync, writeFileSync, existsSync } from 'fs';
-import { homedir } from 'os';
 import { join } from 'path';
+import { homedir } from 'os';
+import { FSStorageProvider } from '../storage/index.js';
 /**
  * Full model catalog from squad.agent.md.
  */
 export const MODEL_CATALOG = [
     // Premium tier - highest quality, slowest, most expensive
-    {
-        id: 'claude-opus-4.7',
-        tier: 'premium',
-        provider: 'anthropic',
-        family: 'claude',
-        vision: true,
-        useCases: ['architecture proposals', 'security audits', 'complex design'],
-        cost: 10,
-        speed: 3,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
-    },
     {
         id: 'claude-opus-4.6',
         tier: 'premium',
@@ -34,7 +23,7 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'security audits', 'complex design'],
         cost: 10,
         speed: 3,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
+        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
     },
     {
         id: 'claude-opus-4.6-fast',
@@ -45,7 +34,7 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'urgent reviews'],
         cost: 9,
         speed: 6,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
+        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
     },
     {
         id: 'claude-opus-4.5',
@@ -56,19 +45,9 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'reviewer gates'],
         cost: 9,
         speed: 3,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
+        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
     },
     // Standard tier - balanced quality, speed, cost
-    {
-        id: 'gpt-5.5',
-        tier: 'standard',
-        provider: 'openai',
-        family: 'gpt',
-        useCases: ['complex agentic tasks', 'multi-step coding', 'flagship general purpose'],
-        cost: 8,
-        speed: 5,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.00003 },
-    },
     {
         id: 'claude-sonnet-4.6',
         tier: 'standard',
@@ -100,7 +79,6 @@ export const MODEL_CATALOG = [
         cost: 4,
         speed: 7,
         pricing: { inputPerToken: 0.000003, outputPerToken: 0.000015 },
-        deprecated: true, // Deprecated in Copilot on 2026-05-06
     },
     {
         id: 'gpt-5.4',
@@ -110,17 +88,17 @@ export const MODEL_CATALOG = [
         useCases: ['general purpose', 'code generation', 'analysis'],
         cost: 6,
         speed: 7,
-        pricing: { inputPerToken: 0.0000025, outputPerToken: 0.000015 },
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000015 },
     },
     {
         id: 'gpt-5.3-codex',
         tier: 'standard',
         provider: 'openai',
         family: 'gpt',
-        useCases: ['heavy code generation', 'multi-file refactors', 'long-term-support codex'],
+        useCases: ['heavy code generation', 'multi-file refactors'],
         cost: 5,
         speed: 6,
-        pricing: { inputPerToken: 0.00000175, outputPerToken: 0.000014 },
+        pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
     },
     {
         id: 'gpt-5.2-codex',
@@ -131,7 +109,6 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
-        deprecated: true, // Copilot deprecation announced 2026-05-01
     },
     {
         id: 'gpt-5.2',
@@ -142,7 +119,6 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
-        deprecated: true, // Copilot deprecation announced 2026-05-01
     },
     {
         id: 'gpt-5.1-codex-max',
@@ -153,7 +129,6 @@ export const MODEL_CATALOG = [
         cost: 6,
         speed: 5,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
-        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5.1-codex',
@@ -164,7 +139,6 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
-        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5.1',
@@ -175,7 +149,6 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
-        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5',
@@ -206,27 +179,7 @@ export const MODEL_CATALOG = [
         useCases: ['boilerplate', 'changelogs', 'simple fixes'],
         cost: 2,
         speed: 9,
-        pricing: { inputPerToken: 0.000001, outputPerToken: 0.000005 },
-    },
-    {
-        id: 'gpt-5.4-mini',
-        tier: 'fast',
-        provider: 'openai',
-        family: 'gpt',
-        useCases: ['scaffolding', 'lightweight code tasks', 'triage'],
-        cost: 2,
-        speed: 9,
-        pricing: { inputPerToken: 0.0000005, outputPerToken: 0.000002 },
-    },
-    {
-        id: 'gpt-5.4-nano',
-        tier: 'fast',
-        provider: 'openai',
-        family: 'gpt',
-        useCases: ['typo fixes', 'renames', 'minimal tasks'],
-        cost: 1,
-        speed: 10,
-        pricing: { inputPerToken: 0.0000001, outputPerToken: 0.0000004 },
+        pricing: { inputPerToken: 0.0000008, outputPerToken: 0.000004 },
     },
     {
         id: 'gpt-5.1-codex-mini',
@@ -237,7 +190,6 @@ export const MODEL_CATALOG = [
         cost: 2,
         speed: 9,
         pricing: { inputPerToken: 0.0000003, outputPerToken: 0.0000012 },
-        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5-mini',
@@ -261,21 +213,12 @@ export const MODEL_CATALOG = [
     }
 ];
 /**
- * Default fallback chains per tier.
- *
- * Ordering principle: latest first, with the user's preferred flagship leading each
- * chain. GPT-5.5 leads premium and standard per explicit user preference. Deprecated
- * models (gpt-5.2*, gpt-5.1*, claude-sonnet-4) are excluded from chains but kept in
- * MODEL_CATALOG for backwards compatibility with existing user config references.
- *
- * Caveat: GPT-5.5 vision capability is not documented in Copilot's model page.
- * Visual/vision-required tasks should set a charter preference (`claude-opus-4.7`)
- * to avoid silent vision degradation when GPT-5.5 is tried first.
+ * Default fallback chains per tier from squad.agent.md.
  */
 export const DEFAULT_FALLBACK_CHAINS = {
-    premium: ['gpt-5.5', 'claude-opus-4.7', 'claude-opus-4.6', 'claude-opus-4.6-fast', 'claude-opus-4.5', 'claude-sonnet-4.6'],
-    standard: ['gpt-5.5', 'claude-sonnet-4.6', 'claude-sonnet-4.5', 'gpt-5.4', 'gpt-5.3-codex'],
-    fast: ['claude-haiku-4.5', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-4.1', 'gpt-5-mini']
+    premium: ['claude-opus-4.6', 'claude-opus-4.6-fast', 'claude-opus-4.5', 'claude-sonnet-4.6'],
+    standard: ['claude-sonnet-4.6', 'gpt-5.4', 'claude-sonnet-4.5', 'gpt-5.3-codex', 'claude-sonnet-4', 'gpt-5.2'],
+    fast: ['claude-haiku-4.5', 'gpt-5.1-codex-mini', 'gpt-4.1', 'gpt-5-mini']
 };
 /**
  * Model registry for lookups and availability checking.
@@ -506,13 +449,15 @@ export function applyEconomyMode(model) {
  * @param squadDir - Path to the `.squad/` directory
  * @returns True if economyMode is enabled, false otherwise
  */
-export function readEconomyMode(squadDir) {
+export function readEconomyMode(squadDir, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
-    if (!existsSync(configPath)) {
+    if (!storage.existsSync(configPath)) {
         return false;
     }
     try {
-        const raw = readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath);
+        if (raw === undefined)
+            return false;
         const parsed = JSON.parse(raw);
         return parsed !== null &&
             typeof parsed === 'object' &&
@@ -529,12 +474,13 @@ export function readEconomyMode(squadDir) {
  * @param squadDir - Path to the `.squad/` directory
  * @param enabled - Whether economy mode should be enabled
  */
-export function writeEconomyMode(squadDir, enabled) {
+export function writeEconomyMode(squadDir, enabled, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
     let config = {};
-    if (existsSync(configPath)) {
+    if (storage.existsSync(configPath)) {
         try {
-            config = JSON.parse(readFileSync(configPath, 'utf-8'));
+            const raw = storage.readSync(configPath);
+            config = raw !== undefined ? JSON.parse(raw) : { version: 1 };
         }
         catch {
             config = { version: 1 };
@@ -549,7 +495,7 @@ export function writeEconomyMode(squadDir, enabled) {
     else {
         delete config.economyMode;
     }
-    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
 }
 /**
  * Reads the persistent model preference from `.squad/config.json`.
@@ -557,13 +503,15 @@ export function writeEconomyMode(squadDir, enabled) {
  * @param squadDir - Path to the `.squad/` directory
  * @returns The defaultModel string if set, or null
  */
-export function readModelPreference(squadDir) {
+export function readModelPreference(squadDir, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
-    if (!existsSync(configPath)) {
+    if (!storage.existsSync(configPath)) {
         return null;
     }
     try {
-        const raw = readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath);
+        if (raw === undefined)
+            return null;
         const parsed = JSON.parse(raw);
         if (parsed !== null &&
             typeof parsed === 'object' &&
@@ -578,18 +526,52 @@ export function readModelPreference(squadDir) {
     }
 }
 /**
+ * Read the active Copilot CLI model when the host exposes it.
+ *
+ * The explicit environment value wins, followed by COPILOT_HOME and the
+ * conventional per-user settings file. Callers opt into this lookup so the
+ * normal model resolver remains deterministic in non-Copilot clients.
+ */
+export function readCopilotSessionModel(storage = new FSStorageProvider()) {
+    const envModel = process.env['COPILOT_MODEL']?.trim();
+    if (envModel)
+        return envModel;
+    const candidates = [];
+    const copilotHome = process.env['COPILOT_HOME'];
+    if (copilotHome)
+        candidates.push(join(copilotHome, 'settings.json'));
+    candidates.push(join(homedir(), '.copilot', 'settings.json'));
+    for (const settingsPath of candidates) {
+        if (!storage.existsSync(settingsPath))
+            continue;
+        try {
+            const raw = storage.readSync(settingsPath);
+            const parsed = raw ? JSON.parse(raw) : null;
+            const model = typeof parsed?.['model'] === 'string' ? parsed['model'].trim() : '';
+            if (model)
+                return model;
+        }
+        catch {
+            // Ignore malformed or unreadable host settings and try the next source.
+        }
+    }
+    return null;
+}
+/**
  * Reads per-agent model overrides from `.squad/config.json`.
  *
  * @param squadDir - Path to the `.squad/` directory
  * @returns Record of agent name → model ID, or empty object
  */
-export function readAgentModelOverrides(squadDir) {
+export function readAgentModelOverrides(squadDir, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
-    if (!existsSync(configPath)) {
+    if (!storage.existsSync(configPath)) {
         return {};
     }
     try {
-        const raw = readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath);
+        if (raw === undefined)
+            return {};
         const parsed = JSON.parse(raw);
         if (parsed !== null &&
             typeof parsed === 'object' &&
@@ -616,12 +598,13 @@ export function readAgentModelOverrides(squadDir) {
  * @param squadDir - Path to the `.squad/` directory
  * @param model - Model ID to persist, or null to clear
  */
-export function writeModelPreference(squadDir, model) {
+export function writeModelPreference(squadDir, model, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
     let config = {};
-    if (existsSync(configPath)) {
+    if (storage.existsSync(configPath)) {
         try {
-            config = JSON.parse(readFileSync(configPath, 'utf-8'));
+            const raw = storage.readSync(configPath);
+            config = raw !== undefined ? JSON.parse(raw) : { version: 1 };
         }
         catch {
             config = { version: 1 };
@@ -636,7 +619,7 @@ export function writeModelPreference(squadDir, model) {
     else {
         config.defaultModel = model;
     }
-    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
 }
 /**
  * Writes per-agent model overrides to `.squad/config.json`.
@@ -645,12 +628,13 @@ export function writeModelPreference(squadDir, model) {
  * @param squadDir - Path to the `.squad/` directory
  * @param overrides - Record of agent name → model ID, or null to clear
  */
-export function writeAgentModelOverrides(squadDir, overrides) {
+export function writeAgentModelOverrides(squadDir, overrides, storage = new FSStorageProvider()) {
     const configPath = join(squadDir, 'config.json');
     let config = {};
-    if (existsSync(configPath)) {
+    if (storage.existsSync(configPath)) {
         try {
-            config = JSON.parse(readFileSync(configPath, 'utf-8'));
+            const raw = storage.readSync(configPath);
+            config = raw !== undefined ? JSON.parse(raw) : { version: 1 };
         }
         catch {
             config = { version: 1 };
@@ -665,89 +649,335 @@ export function writeAgentModelOverrides(squadDir, overrides) {
     else {
         config.agentModelOverrides = overrides;
     }
-    writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
 }
 /**
- * Reads the user's active Copilot CLI model selection.
- *
- * Source order matches Copilot CLI's own resolution priority (`--model` flag
- * is process-local and not visible here, so we skip it):
- *   1. `COPILOT_MODEL` env var
- *   2. `$COPILOT_HOME/settings.json` `model` key (if `COPILOT_HOME` set)
- *   3. `~/.copilot/settings.json` `model` key
- *
- * In-session model picker changes are not exposed by Copilot CLI to skills
- * and cannot be detected here; users who change models mid-session must
- * persist that choice via `.squad/config.json` defaultModel or a chat
- * directive ("use gpt-5.5").
- *
- * @returns The Copilot session model if discoverable, otherwise null.
+ * Valid reasoning effort levels, ordered from lowest to highest.
+ * "auto" is a permitted stored sentinel that resolvers treat as "not set".
+ * Canonical runtime list — import this instead of duplicating. The `satisfies`
+ * clause keeps it in lock-step with the canonical {@link SquadReasoningEffort} type.
  */
-export function readCopilotSessionModel() {
-    const envModel = process.env['COPILOT_MODEL'];
-    if (envModel && envModel.trim().length > 0) {
-        return envModel.trim();
+export const VALID_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const VALID_REASONING_EFFORTS_WITH_AUTO = [...VALID_REASONING_EFFORTS, 'auto'];
+/** String array form for runtime `.includes()` checks with arbitrary strings. */
+const VALID_EFFORTS_SET = VALID_REASONING_EFFORTS;
+/**
+ * Ordered effort levels for clamping. "max" is treated as equivalent to "xhigh".
+ */
+const EFFORT_RANK = {
+    low: 0,
+    medium: 1,
+    high: 2,
+    xhigh: 3,
+    max: 3,
+};
+/**
+ * Clamp a requested reasoning effort to the highest level supported by the model.
+ *
+ * If the model does not support reasoning effort at all (empty or missing
+ * supportedEfforts), returns undefined. If the requested effort is within
+ * the model's supported range, returns it unchanged. Otherwise, returns the
+ * highest effort the model supports.
+ *
+ * Deliberate: when the requested effort is *below* the model's minimum
+ * supported level (e.g. "low" against a model that only supports ["high"]),
+ * it is clamped UP to that minimum so a reasoning-capable model always
+ * receives a valid level rather than undefined. This upward clamp is
+ * intentional — see the clampReasoningEffort tests in model-preference.test.ts.
+ *
+ * @param requested - The reasoning effort the user/charter requested
+ * @param supportedEfforts - The model's supportedReasoningEfforts from listModels()
+ * @returns The clamped effort, or undefined if the model doesn't support reasoning effort
+ */
+export function clampReasoningEffort(requested, supportedEfforts) {
+    if (!requested)
+        return undefined;
+    // Model doesn't support reasoning effort at all
+    if (!supportedEfforts || supportedEfforts.length === 0)
+        return undefined;
+    const requestedRank = EFFORT_RANK[requested];
+    if (requestedRank === undefined)
+        return undefined;
+    // Check if the requested effort is directly supported
+    if (supportedEfforts.includes(requested))
+        return requested;
+    // "max" and "xhigh" are equivalent
+    if (requested === 'xhigh' && supportedEfforts.includes('max'))
+        return 'xhigh';
+    if (requested === 'max' && supportedEfforts.includes('xhigh'))
+        return 'xhigh';
+    // Find the highest supported effort that doesn't exceed the request
+    let bestEffort;
+    let bestRank = -1;
+    for (const effort of supportedEfforts) {
+        const rank = EFFORT_RANK[effort];
+        if (rank !== undefined && rank <= requestedRank && rank > bestRank) {
+            bestRank = rank;
+            bestEffort = effort;
+        }
     }
-    const candidates = [];
-    const copilotHome = process.env['COPILOT_HOME'];
-    if (copilotHome) {
-        candidates.push(join(copilotHome, 'settings.json'));
-    }
-    candidates.push(join(homedir(), '.copilot', 'settings.json'));
-    for (const path of candidates) {
-        if (!existsSync(path))
-            continue;
-        try {
-            const raw = readFileSync(path, 'utf-8');
-            const parsed = JSON.parse(raw);
-            if (parsed !== null &&
-                typeof parsed === 'object' &&
-                typeof parsed.model === 'string' &&
-                parsed.model.length > 0) {
-                return parsed.model;
+    // Deliberate: if nothing is <= requested, the request is below the model's
+    // minimum supported level — clamp UP to the model's lowest so a
+    // reasoning-capable model never receives undefined here.
+    if (!bestEffort) {
+        let lowestRank = Infinity;
+        for (const effort of supportedEfforts) {
+            const rank = EFFORT_RANK[effort];
+            if (rank !== undefined && rank < lowestRank) {
+                lowestRank = rank;
+                bestEffort = effort;
             }
         }
-        catch {
-            // Ignore parse errors and try next candidate
-        }
     }
-    return null;
+    return bestEffort;
 }
 /**
- * Resolves the effective model for an agent spawn using the 6-layer hierarchy:
- *   Layer 0: Persistent config (.squad/config.json defaultModel + per-agent overrides)
+ * Reads the persistent reasoning effort preference from `.squad/config.json`.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @returns The defaultReasoningEffort string if set, or null
+ */
+export function readReasoningEffort(squadDir, storage = new FSStorageProvider()) {
+    const configPath = join(squadDir, 'config.json');
+    if (!storage.existsSync(configPath)) {
+        return null;
+    }
+    try {
+        const raw = storage.readSync(configPath);
+        if (raw === undefined)
+            return null;
+        const parsed = JSON.parse(raw);
+        if (parsed !== null &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            typeof parsed.defaultReasoningEffort === 'string' &&
+            parsed.defaultReasoningEffort.length > 0 &&
+            VALID_REASONING_EFFORTS_WITH_AUTO.includes(parsed.defaultReasoningEffort)) {
+            return parsed.defaultReasoningEffort;
+        }
+        return null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Reads per-agent reasoning effort overrides from `.squad/config.json`.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @returns Record of agent name → reasoning effort, or empty object
+ */
+export function readAgentReasoningEffortOverrides(squadDir, storage = new FSStorageProvider()) {
+    const configPath = join(squadDir, 'config.json');
+    if (!storage.existsSync(configPath)) {
+        return {};
+    }
+    try {
+        const raw = storage.readSync(configPath);
+        if (raw === undefined)
+            return {};
+        const parsed = JSON.parse(raw);
+        if (parsed !== null &&
+            typeof parsed === 'object' &&
+            typeof parsed.agentReasoningEffortOverrides === 'object' &&
+            parsed.agentReasoningEffortOverrides !== null) {
+            const result = {};
+            for (const [key, value] of Object.entries(parsed.agentReasoningEffortOverrides)) {
+                if (typeof value === 'string' && VALID_EFFORTS_SET.includes(value)) {
+                    result[key] = value;
+                }
+            }
+            return result;
+        }
+        return {};
+    }
+    catch {
+        return {};
+    }
+}
+/**
+ * Writes a persistent reasoning effort preference to `.squad/config.json`.
+ * Merges with existing config — does not overwrite other fields.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @param effort - Reasoning effort to persist, or null to clear
+ */
+export function writeReasoningEffort(squadDir, effort, storage = new FSStorageProvider()) {
+    const configPath = join(squadDir, 'config.json');
+    let config = {};
+    if (storage.existsSync(configPath)) {
+        try {
+            const raw = storage.readSync(configPath);
+            const parsed = raw !== undefined ? JSON.parse(raw) : null;
+            config = (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+                ? parsed
+                : { version: 1 };
+        }
+        catch {
+            config = { version: 1 };
+        }
+    }
+    else {
+        config = { version: 1 };
+    }
+    if (effort === null) {
+        delete config.defaultReasoningEffort;
+    }
+    else if (VALID_REASONING_EFFORTS_WITH_AUTO.includes(effort)) {
+        config.defaultReasoningEffort = effort;
+    }
+    else {
+        // Invalid value: warn and leave any existing preference untouched rather
+        // than silently clearing it (a typo shouldn't wipe a valid setting).
+        // Pass null explicitly to clear.
+        console.warn(`[squad] writeReasoningEffort: ignoring invalid reasoning effort "${effort}" `
+            + `(expected ${VALID_REASONING_EFFORTS.join(', ')}, auto, or null to clear); `
+            + `existing preference left unchanged.`);
+        return;
+    }
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
+}
+/**
+ * Writes per-agent reasoning effort overrides to `.squad/config.json`.
+ * Merges with existing config — does not overwrite other fields.
+ *
+ * @param squadDir - Path to the `.squad/` directory
+ * @param overrides - Record of agent name → reasoning effort, or null to clear
+ */
+export function writeAgentReasoningEffortOverrides(squadDir, overrides, storage = new FSStorageProvider()) {
+    const configPath = join(squadDir, 'config.json');
+    let config = {};
+    if (storage.existsSync(configPath)) {
+        try {
+            const raw = storage.readSync(configPath);
+            const parsed = raw !== undefined ? JSON.parse(raw) : null;
+            config = (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed))
+                ? parsed
+                : { version: 1 };
+        }
+        catch {
+            config = { version: 1 };
+        }
+    }
+    else {
+        config = { version: 1 };
+    }
+    if (overrides === null || Object.keys(overrides).length === 0) {
+        delete config.agentReasoningEffortOverrides;
+    }
+    else {
+        // Filter out invalid effort values, warning about any dropped so a typo
+        // isn't silently discarded.
+        const validated = {};
+        const dropped = [];
+        for (const [agent, effort] of Object.entries(overrides)) {
+            if (VALID_REASONING_EFFORTS_WITH_AUTO.includes(effort)) {
+                validated[agent] = effort;
+            }
+            else {
+                dropped.push(`${agent}="${effort}"`);
+            }
+        }
+        if (dropped.length > 0) {
+            console.warn(`[squad] writeAgentReasoningEffortOverrides: ignoring invalid reasoning effort `
+                + `value(s) ${dropped.join(', ')} (expected ${VALID_REASONING_EFFORTS.join(', ')}, or auto).`);
+        }
+        if (Object.keys(validated).length > 0) {
+            config.agentReasoningEffortOverrides = validated;
+        }
+        else {
+            delete config.agentReasoningEffortOverrides;
+        }
+    }
+    storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
+}
+/**
+ * Resolves the effective reasoning effort for an agent spawn.
+ * Uses a layered priority system matching the model resolution pattern:
+ *   Layer 0a: Per-agent persistent override (.squad/config.json agentReasoningEffortOverrides)
+ *   Layer 0b: Global persistent config (.squad/config.json defaultReasoningEffort)
+ *   Layer 1: Spawn-time override (caller-provided)
+ *   Layer 2: Charter preference (agent's ## Model → **Reasoning Effort:** field)
+ *   Layer 3: Default (undefined — let SDK/API decide)
+ *
+ * The value "auto" at any layer is treated as "not set" and falls through.
+ *
+ * When `supportedEfforts` is provided (from the model's capabilities via
+ * listModels()), the resolved effort is clamped to the highest level the
+ * model supports. This prevents API errors when a user requests e.g.
+ * "xhigh" on a model that only supports up to "high".
+ *
+ * @param options - Resolution inputs
+ * @returns Resolved reasoning effort string, or undefined if unset
+ */
+export function resolveReasoningEffort(options) {
+    const { agentName, squadDir, spawnOverride, charterPreference } = options;
+    const storage = options.storage ?? new FSStorageProvider();
+    let resolved;
+    // Helper: only accept valid effort values (reject invalid strings)
+    const isValid = (v) => typeof v === 'string' && v !== 'auto' && VALID_EFFORTS_SET.includes(v);
+    // Layer 0a: Per-agent persistent override
+    if (!resolved && squadDir && agentName) {
+        const agentOverrides = readAgentReasoningEffortOverrides(squadDir, storage);
+        const agentEffort = agentOverrides[agentName];
+        if (isValid(agentEffort)) {
+            resolved = agentEffort;
+        }
+    }
+    // Layer 0b: Global persistent config
+    if (!resolved && squadDir) {
+        const persistedEffort = readReasoningEffort(squadDir, storage);
+        if (isValid(persistedEffort)) {
+            resolved = persistedEffort;
+        }
+    }
+    // Layer 1: Spawn-time override
+    if (!resolved && isValid(spawnOverride)) {
+        resolved = spawnOverride;
+    }
+    // Layer 2: Charter preference
+    if (!resolved && isValid(charterPreference)) {
+        resolved = charterPreference;
+    }
+    // Layer 3: Default — undefined (let SDK/API decide)
+    if (!resolved)
+        return undefined;
+    // Clamp to model capabilities if available
+    if (options.supportedEfforts) {
+        return clampReasoningEffort(resolved, options.supportedEfforts);
+    }
+    return resolved;
+}
+/**
+ * Resolves the effective model for an agent spawn using the 5-layer hierarchy:
+ *   Layer 0: Persistent config (.squad/config.json defaultModel)
  *   Layer 1: Session-wide user directive ("always use opus")
- *   Layer 1.5: Copilot CLI session model (COPILOT_MODEL or ~/.copilot/settings.json)
  *   Layer 2: Charter preference (agent's ## Model section)
  *   Layer 3: Task-aware auto-selection (code → sonnet, docs → haiku)
  *   Layer 4: Default (claude-haiku-4.5)
  *
  * Per-agent overrides from config.json take priority over the global defaultModel.
  *
- * Layer 1.5 lets squad inherit the host CLI's selected model without forcing
- * the user to duplicate it in `.squad/config.json`. Squad's explicit layers
- * (0–1) still win when they exist.
- *
  * Economy mode modifier: when active (via economyMode option or config.json),
  * shifts model selection at Layer 3 and Layer 4 to cheaper alternatives per
- * ECONOMY_MODEL_MAP. Explicit layers (0–2 and Layer 1.5 host directive) are
- * never overridden.
+ * ECONOMY_MODEL_MAP. Layers 0–2 (explicit user preferences) are never overridden.
  *
  * @param options - Resolution inputs
  * @returns Resolved model ID
  */
 export function resolveModel(options) {
     const { agentName, squadDir, sessionDirective, charterPreference, taskModel } = options;
+    const storage = options.storage ?? new FSStorageProvider();
     // Layer 0a: Per-agent persistent override (explicit — economy does not apply)
     if (squadDir && agentName) {
-        const agentOverrides = readAgentModelOverrides(squadDir);
+        const agentOverrides = readAgentModelOverrides(squadDir, storage);
         if (agentOverrides[agentName]) {
             return agentOverrides[agentName];
         }
     }
     // Layer 0b: Global persistent config (explicit — economy does not apply)
     if (squadDir) {
-        const persistedModel = readModelPreference(squadDir);
+        const persistedModel = readModelPreference(squadDir, storage);
         if (persistedModel) {
             return persistedModel;
         }
@@ -756,13 +986,6 @@ export function resolveModel(options) {
     if (sessionDirective) {
         return sessionDirective;
     }
-    // Layer 1.5: Copilot CLI host session model — opt-in only
-    if (options.detectHostSession) {
-        const hostModel = readCopilotSessionModel();
-        if (hostModel) {
-            return hostModel;
-        }
-    }
     // Layer 2: Charter preference (explicit — economy does not apply)
     if (charterPreference) {
         return charterPreference;
@@ -770,7 +993,7 @@ export function resolveModel(options) {
     // Determine if economy mode is active (option takes precedence over config)
     const isEconomy = options.economyMode !== undefined
         ? options.economyMode
-        : (squadDir ? readEconomyMode(squadDir) : false);
+        : (squadDir ? readEconomyMode(squadDir, storage) : false);
     // Layer 3: Task-aware auto-selection (economy mode applies)
     if (taskModel) {
         return isEconomy ? applyEconomyMode(taskModel) : taskModel;

@@ -4,6 +4,7 @@
  */
 export const DEFAULT_CONFIG = {
     version: '0.6.0',
+    clients: ['copilot'],
     team: {
         name: 'Default Squad',
         description: 'A Squad team',
@@ -27,6 +28,7 @@ export function defineConfig(config) {
     return {
         ...DEFAULT_CONFIG,
         ...config,
+        clients: config.clients ?? DEFAULT_CONFIG.clients,
         team: {
             ...DEFAULT_CONFIG.team,
             ...config.team,
@@ -49,6 +51,8 @@ export function validateConfig(config) {
         return false;
     const c = config;
     if (typeof c.version !== 'string')
+        return false;
+    if (c.clients !== undefined && (!Array.isArray(c.clients) || c.clients.some(client => client !== 'copilot' && client !== 'codex')))
         return false;
     if (!c.team || typeof c.team.name !== 'string')
         return false;

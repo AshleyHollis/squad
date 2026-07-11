@@ -71,16 +71,12 @@ describe('DEFAULT_FALLBACK_CHAINS', () => {
     expect(DEFAULT_FALLBACK_CHAINS.fast.length).toBeGreaterThan(0);
   });
 
-  it('starts premium chain with the user-preferred flagship', () => {
-    // GPT-5.5 leads premium per explicit user preference; claude-opus-4.7 is second
-    expect(DEFAULT_FALLBACK_CHAINS.premium[0]).toBe('gpt-5.5');
-    expect(DEFAULT_FALLBACK_CHAINS.premium[1]).toBe('claude-opus-4.7');
+  it('starts premium chain with opus models', () => {
+    expect(DEFAULT_FALLBACK_CHAINS.premium[0]).toBe('claude-opus-4.6');
   });
 
-  it('starts standard chain with the user-preferred flagship', () => {
-    // GPT-5.5 leads standard per explicit user preference; claude-sonnet-4.6 is second
-    expect(DEFAULT_FALLBACK_CHAINS.standard[0]).toBe('gpt-5.5');
-    expect(DEFAULT_FALLBACK_CHAINS.standard[1]).toBe('claude-sonnet-4.6');
+  it('starts standard chain with sonnet', () => {
+    expect(DEFAULT_FALLBACK_CHAINS.standard[0]).toBe('claude-sonnet-4.6');
   });
 
   it('starts fast chain with haiku', () => {
@@ -194,11 +190,9 @@ describe('ModelRegistry', () => {
 
   describe('getNextFallback', () => {
     it('returns next model in chain', () => {
-      // Same-provider preference: with currentModel=anthropic opus, anthropic models are ranked ahead
-      // of GPT-5.5, so the next is the latest opus.
       const next = registry.getNextFallback('claude-opus-4.6', 'premium');
 
-      expect(next).toBe('claude-opus-4.7');
+      expect(next).toBe('claude-opus-4.6-fast');
     });
 
     it('skips already attempted models', () => {

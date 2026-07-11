@@ -45,10 +45,9 @@ describe('Cross-tier fallback — standard chain exhaustion', () => {
     expect(visitedSet).toEqual(chainSet);
   });
 
-  it('premium chain leads with the user-preferred flagship and walks through all premium options', () => {
+  it('premium chain starts with opus and walks through all premium options', () => {
     const chain = DEFAULT_FALLBACK_CHAINS.premium;
-    expect(chain[0]).toBe('gpt-5.5');
-    expect(chain[1]).toBe('claude-opus-4.7');
+    expect(chain[0]).toBe('claude-opus-4.6');
 
     const attempted = new Set<string>();
     let count = 0;
@@ -264,8 +263,8 @@ describe('Model fallback — edge cases', () => {
 
   it('getNextFallback with empty attempted set returns second in chain', () => {
     const next = registry.getNextFallback('claude-opus-4.6', 'premium');
-    // Premium chain now leads with claude-opus-4.7; same-provider preference picks the newest opus first
-    expect(next).toBe('claude-opus-4.7');
+    // With no attempted set, it should return the next in chain after current
+    expect(next).toBe('claude-opus-4.6-fast');
   });
 
   it('getNextFallback for unknown model returns null', () => {

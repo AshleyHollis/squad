@@ -201,7 +201,7 @@ export declare class SquadClient {
      */
     ping(message?: string): Promise<{
         message: string;
-        timestamp: number;
+        timestamp: string;
         protocolVersion?: number;
     }>;
     /**

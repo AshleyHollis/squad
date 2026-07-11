@@ -2,8 +2,9 @@
  * Packaging utilities — prepare Squad projects for marketplace distribution
  * Issue #108 (M4-8)
  */
-import * as fs from 'node:fs';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import * as path from 'node:path';
+const storage = new FSStorageProvider();
 const REQUIRED_FILES = ['manifest.json', 'README.md'];
 const REQUIRED_PATHS = ['icon', 'dist/'];
 /**
@@ -12,16 +13,16 @@ const REQUIRED_PATHS = ['icon', 'dist/'];
 export function packageForMarketplace(projectDir, manifest) {
     const warnings = [];
     const files = [];
-    if (!fs.existsSync(projectDir)) {
+    if (!storage.existsSync(projectDir)) {
         throw new Error(`Project directory not found: ${projectDir}`);
     }
     // Write manifest.json
     const manifestPath = path.join(projectDir, 'manifest.json');
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8');
+    storage.writeSync(manifestPath, JSON.stringify(manifest, null, 2));
     files.push('manifest.json');
     // Collect README
     const readmePath = path.join(projectDir, 'README.md');
-    if (fs.existsSync(readmePath)) {
+    if (storage.existsSync(readmePath)) {
         files.push('README.md');
     }
     else {
@@ -29,7 +30,7 @@ export function packageForMarketplace(projectDir, manifest) {
     }
     // Collect icon
     const iconPath = path.join(projectDir, manifest.icon);
-    if (fs.existsSync(iconPath)) {
+    if (storage.existsSync(iconPath)) {
         files.push(manifest.icon);
     }
     else {
@@ -37,7 +38,7 @@ export function packageForMarketplace(projectDir, manifest) {
     }
     // Collect dist/
     const distDir = path.join(projectDir, 'dist');
-    if (fs.existsSync(distDir) && fs.statSync(distDir).isDirectory()) {
+    if (storage.existsSync(distDir) && storage.isDirectorySync(distDir)) {
         const distFiles = collectFiles(distDir, 'dist');
         files.push(...distFiles);
     }
@@ -48,8 +49,9 @@ export function packageForMarketplace(projectDir, manifest) {
     let totalSize = 0;
     for (const file of files) {
         const fullPath = path.join(projectDir, file);
-        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-            totalSize += fs.statSync(fullPath).size;
+        const st = storage.statSync(fullPath);
+        if (st && !st.isDirectory) {
+            totalSize += st.size;
         }
     }
     const outputPath = path.join(projectDir, `${manifest.name}-${manifest.version}.squad-pkg`);
@@ -66,7 +68,7 @@ export function packageForMarketplace(projectDir, manifest) {
 export function validatePackageContents(packagePath) {
     const errors = [];
     const missingFiles = [];
-    if (!fs.existsSync(packagePath)) {
+    if (!storage.existsSync(packagePath)) {
         return {
             valid: false,
             errors: [`Package path not found: ${packagePath}`],
@@ -75,20 +77,20 @@ export function validatePackageContents(packagePath) {
     }
     for (const file of REQUIRED_FILES) {
         const filePath = path.join(packagePath, file);
-        if (!fs.existsSync(filePath)) {
+        if (!storage.existsSync(filePath)) {
             missingFiles.push(file);
             errors.push(`Required file missing: ${file}`);
         }
     }
     // Check dist/ directory exists
     const distDir = path.join(packagePath, 'dist');
-    if (!fs.existsSync(distDir) || !fs.statSync(distDir).isDirectory()) {
+    if (!storage.existsSync(distDir) || !storage.isDirectorySync(distDir)) {
         missingFiles.push('dist/');
         errors.push('Required directory missing: dist/');
     }
     // Check icon — look for any common image file
     const iconCandidates = ['icon.png', 'icon.svg', 'icon.jpg'];
-    const hasIcon = iconCandidates.some((ic) => fs.existsSync(path.join(packagePath, ic)));
+    const hasIcon = iconCandidates.some((ic) => storage.existsSync(path.join(packagePath, ic)));
     if (!hasIcon) {
         missingFiles.push('icon');
         errors.push('Required file missing: icon (icon.png, icon.svg, or icon.jpg)');
@@ -102,11 +104,11 @@ export function validatePackageContents(packagePath) {
 // --- Internal helpers ---
 function collectFiles(dir, prefix) {
     const results = [];
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    const entries = storage.listSync(dir);
     for (const entry of entries) {
-        const rel = path.join(prefix, entry.name);
-        if (entry.isDirectory()) {
-            results.push(...collectFiles(path.join(dir, entry.name), rel));
+        const rel = path.join(prefix, entry);
+        if (storage.isDirectorySync(path.join(dir, entry))) {
+            results.push(...collectFiles(path.join(dir, entry), rel));
         }
         else {
             results.push(rel);

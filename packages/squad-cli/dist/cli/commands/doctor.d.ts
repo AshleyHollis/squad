@@ -9,11 +9,14 @@
  *
  * @module cli/commands/doctor
  */
+import { type AgentClient } from '@bradygaster/squad-sdk';
 /** Result of a single diagnostic check. */
 export interface DoctorCheck {
     name: string;
     status: 'pass' | 'fail' | 'warn';
     message: string;
+    /** Optional severity hint for display; keeps the status union stable. */
+    severity?: 'info';
 }
 /** Detected squad layout mode. */
 export type DoctorMode = 'local' | 'remote' | 'hub';
@@ -23,10 +26,16 @@ export type DoctorMode = 'local' | 'remote' | 'hub';
  */
 export declare function checkNodeVersion(nodeVersion?: string): DoctorCheck;
 /**
+ * Check that squad git sync hooks are installed when the state backend requires them.
+ * Only runs for 'two-layer' and 'orphan' backends (which need hooks to push state branches).
+ * Returns undefined when the check is not applicable.
+ */
+export declare function checkGitSyncHooks(cwd: string, squadDir: string): DoctorCheck | undefined;
+/**
  * Run all doctor checks for the given working directory.
  * Returns an array of check results — never throws for check failures.
  */
-export declare function runDoctor(cwd?: string): Promise<DoctorCheck[]>;
+export declare function runDoctor(cwd?: string, clientOverride?: AgentClient[]): Promise<DoctorCheck[]>;
 /**
  * Detect the squad mode for the given working directory.
  * Exported for tests and display.
@@ -39,5 +48,5 @@ export declare function printDoctorReport(checks: DoctorCheck[], mode: DoctorMod
 /**
  * CLI entry point — run doctor and print results.
  */
-export declare function doctorCommand(cwd?: string): Promise<void>;
+export declare function doctorCommand(cwd?: string, clients?: AgentClient[]): Promise<void>;
 //# sourceMappingURL=doctor.d.ts.map

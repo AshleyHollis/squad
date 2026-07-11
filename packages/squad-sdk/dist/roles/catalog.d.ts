@@ -16,7 +16,7 @@ export declare const BASE_ROLES: readonly BaseRole[];
 /**
  * Role IDs for the software development core roles.
  */
-export declare const ENGINEERING_ROLE_IDS: ("lead" | "tester" | "designer" | "frontend" | "backend" | "fullstack" | "reviewer" | "devops" | "security" | "data" | "docs" | "ai")[];
+export declare const ENGINEERING_ROLE_IDS: ("docs" | "lead" | "tester" | "designer" | "security" | "devops" | "reviewer" | "fact-checker" | "backend" | "frontend" | "fullstack" | "data" | "ai")[];
 /**
  * Role IDs for the category generalist roles.
  */

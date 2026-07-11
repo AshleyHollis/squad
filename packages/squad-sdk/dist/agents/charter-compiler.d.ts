@@ -22,6 +22,8 @@ export interface CharterCompileOptions {
     routingRules?: string;
     /** Relevant decision records */
     decisions?: string;
+    /** Enabled plugin guidance and metadata to inject into spawned-agent context */
+    pluginContext?: string;
     /** Config-driven overrides (config wins on conflict) */
     configOverrides?: CharterConfigOverrides;
 }
@@ -36,6 +38,8 @@ export interface CharterConfigOverrides {
     role?: string;
     /** Override or set model */
     model?: string;
+    /** Override or set reasoning effort level */
+    reasoningEffort?: string;
     /** Override or set tools list */
     tools?: string[];
     /** Override or set status */
@@ -64,6 +68,8 @@ export interface ParsedCharter {
     modelRationale?: string;
     /** Fallback model from ## Model section */
     modelFallback?: string;
+    /** Reasoning effort preference from ## Model section */
+    reasoningEffort?: string;
     /** Collaboration section content */
     collaboration?: string;
     /** Full charter content */
@@ -75,6 +81,8 @@ export interface ParsedCharter {
 export interface CompiledCharter extends SquadCustomAgentConfig {
     /** Resolved model (from config override or charter preference) */
     resolvedModel?: string;
+    /** Resolved reasoning effort (from config override or charter preference) */
+    resolvedReasoningEffort?: string;
     /** Resolved tools list (from config override or charter) */
     resolvedTools?: string[];
     /** Parsed charter data */

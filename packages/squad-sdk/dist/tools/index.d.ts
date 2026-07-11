@@ -10,6 +10,10 @@
  *   - squad_skill:  Read/write agent skills
  */
 import type { SquadTool, SquadToolResult } from '../adapter/types.js';
+import type { StorageProvider } from '../storage/storage-provider.js';
+import type { SquadState } from '../state/squad-state.js';
+import { type FanOutDependencies } from '../coordinator/fan-out.js';
+import { type CopilotMemoryProviderClient, type MemoryClass } from '../memory/index.js';
 /**
  * Sanitize tool arguments for OTel span attributes.
  * Strips any field whose name matches sensitive patterns (case-insensitive).
@@ -49,6 +53,23 @@ export interface MemoryEntry {
     /** Content to append */
     content: string;
 }
+export interface StateReadRequest {
+    key: string;
+}
+export interface StateWriteRequest {
+    key: string;
+    content: string;
+}
+export interface StateAppendRequest {
+    key: string;
+    content: string;
+}
+export interface StateDeleteRequest {
+    key: string;
+}
+export interface StateListRequest {
+    dir?: string;
+}
 export interface StatusQuery {
     /** Filter by agent name */
     agentName?: string;
@@ -58,7 +79,7 @@ export interface StatusQuery {
     verbose?: boolean;
 }
 export interface SkillRequest {
-    /** Skill name (maps to .copilot/skills/{name}/SKILL.md) */
+    /** Skill name (maps to .github/skills/{name}/SKILL.md) */
     skillName: string;
     /** Operation: read the skill or write/update it */
     operation: 'read' | 'write';
@@ -66,6 +87,25 @@ export interface SkillRequest {
     content?: string;
     /** Confidence level (required for write) */
     confidence?: 'low' | 'medium' | 'high';
+}
+export interface GovernedMemoryRequest {
+    content: string;
+    title?: string;
+    author?: string;
+    class?: MemoryClass;
+    approved?: boolean;
+}
+export interface GovernedMemorySearchRequest {
+    query: string;
+}
+export interface GovernedMemoryDeleteRequest {
+    id: string;
+    actor?: string;
+}
+export interface GovernedMemoryPromoteRequest {
+    id: string;
+    targetClass: Exclude<MemoryClass, 'FORBIDDEN' | 'TRANSIENT'>;
+    actor?: string;
 }
 /**
  * Define a typed Squad tool with JSON schema parameters.
@@ -83,7 +123,11 @@ export declare class ToolRegistry {
     private tools;
     private squadRoot;
     private sessionPoolGetter?;
-    constructor(squadRoot?: string, sessionPoolGetter?: () => any);
+    private storage;
+    private state?;
+    private fanOutDepsGetter?;
+    private memoryStore;
+    constructor(squadRoot?: string, sessionPoolGetter?: () => any, storage?: StorageProvider, state?: SquadState, fanOutDepsGetter?: () => FanOutDependencies | undefined, hostInjectedCopilotAdapterClient?: CopilotMemoryProviderClient);
     private registerSquadTools;
     /** Get all registered tools for session config */
     getTools(): SquadTool<any>[];

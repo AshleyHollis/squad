@@ -6,6 +6,8 @@
  *
  * Shadows live at: .squad/agents/{name}/history.md
  */
+import type { StorageProvider } from '../storage/storage-provider.js';
+import type { SquadState } from '../state/squad-state.js';
 /**
  * Standard history sections that agents maintain.
  */
@@ -41,7 +43,7 @@ export interface ParsedHistory {
  * @param initialContext - Initial context to seed the history
  * @returns Path to created history shadow
  */
-export declare function createHistoryShadow(teamRoot: string, agentName: string, initialContext?: string): Promise<string>;
+export declare function createHistoryShadow(teamRoot: string, agentName: string, initialContext?: string, storage?: StorageProvider): Promise<string>;
 /**
  * Append content to a specific section of an agent's history shadow.
  *
@@ -53,7 +55,7 @@ export declare function createHistoryShadow(teamRoot: string, agentName: string,
  * @param section - Section to append to
  * @param content - Content to append
  */
-export declare function appendToHistory(teamRoot: string, agentName: string, section: HistorySection, content: string): Promise<void>;
+export declare function appendToHistory(teamRoot: string, agentName: string, section: HistorySection, content: string, storage?: StorageProvider): Promise<void>;
 /**
  * Read and parse an agent's history shadow.
  *
@@ -61,7 +63,7 @@ export declare function appendToHistory(teamRoot: string, agentName: string, sec
  * @param agentName - Name of the agent
  * @returns Parsed history with sections
  */
-export declare function readHistory(teamRoot: string, agentName: string): Promise<ParsedHistory>;
+export declare function readHistory(teamRoot: string, agentName: string, storage?: StorageProvider, state?: SquadState): Promise<ParsedHistory>;
 /**
  * Check if a history shadow exists for an agent.
  *
@@ -69,12 +71,12 @@ export declare function readHistory(teamRoot: string, agentName: string): Promis
  * @param agentName - Name of the agent
  * @returns True if shadow exists
  */
-export declare function shadowExists(teamRoot: string, agentName: string): Promise<boolean>;
+export declare function shadowExists(teamRoot: string, agentName: string, storage?: StorageProvider): Promise<boolean>;
 /**
  * Delete a history shadow for an agent.
  *
  * @param teamRoot - Path to team root directory
  * @param agentName - Name of the agent
  */
-export declare function deleteHistoryShadow(teamRoot: string, agentName: string): Promise<void>;
+export declare function deleteHistoryShadow(teamRoot: string, agentName: string, storage?: StorageProvider): Promise<void>;
 //# sourceMappingURL=history-shadow.d.ts.map

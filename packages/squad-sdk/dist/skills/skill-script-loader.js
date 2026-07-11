@@ -11,11 +11,13 @@
  * - Path containment validation for security
  * - Partial implementations (missing handlers are silently skipped)
  */
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs'; // realpathSync retained — not in StorageProvider scope
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { trace, SpanStatusCode } from '../runtime/otel-api.js';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 const tracer = trace.getTracer('squad-sdk');
+const storage = new FSStorageProvider();
 // --- OTel Handler Wrapping ---
 /**
  * Wrap a skill handler with OTel span instrumentation.
@@ -162,11 +164,11 @@ export class SkillScriptLoader {
     async load(skillPath, backendConfig) {
         // 1. Check for scripts/ directory
         const scriptsDir = path.join(skillPath, 'scripts');
-        if (!existsSync(scriptsDir)) {
+        if (!storage.existsSync(scriptsDir)) {
             return null; // Triggers markdown fallback
         }
         // 2. Scan scripts/ for handler files — everything except lifecycle.js
-        const scriptFiles = readdirSync(scriptsDir).filter((f) => f.endsWith('.js') && f !== 'lifecycle.js');
+        const scriptFiles = storage.listSync(scriptsDir).filter((f) => f.endsWith('.js') && f !== 'lifecycle.js');
         const tools = [];
         // 3. Load each discovered handler script
         for (const scriptName of scriptFiles) {
@@ -205,7 +207,7 @@ export class SkillScriptLoader {
         // 4. Load lifecycle.js if present
         let lifecycle;
         const lifecyclePath = path.join(scriptsDir, 'lifecycle.js');
-        if (existsSync(lifecyclePath)) {
+        if (storage.existsSync(lifecyclePath)) {
             try {
                 const lifecycleUrl = toFileUrl(lifecyclePath);
                 const lifecycleModule = await import(lifecycleUrl);

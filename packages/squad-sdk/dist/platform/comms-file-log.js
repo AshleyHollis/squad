@@ -7,9 +7,10 @@
  *
  * @module platform/comms-file-log
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { safeTimestamp } from '../utils/safe-timestamp.js';
+const storage = new FSStorageProvider();
 export class FileLogCommunicationAdapter {
     squadRoot;
     channel = 'file-log';
@@ -17,8 +18,8 @@ export class FileLogCommunicationAdapter {
     constructor(squadRoot) {
         this.squadRoot = squadRoot;
         this.commsDir = join(squadRoot, '.squad', 'comms');
-        if (!existsSync(this.commsDir)) {
-            mkdirSync(this.commsDir, { recursive: true });
+        if (!storage.existsSync(this.commsDir)) {
+            storage.mkdirSync(this.commsDir, { recursive: true });
         }
     }
     async postUpdate(options) {
@@ -42,14 +43,14 @@ export class FileLogCommunicationAdapter {
             '<!-- Replies: add your response below this line -->',
             '',
         ].join('\n');
-        writeFileSync(filepath, content, 'utf-8');
+        storage.writeSync(filepath, content);
         return { id: filename.replace(/\.md$/, ''), url: undefined };
     }
     async pollForReplies(options) {
         const filepath = join(this.commsDir, `${options.threadId}.md`);
-        if (!existsSync(filepath))
+        if (!storage.existsSync(filepath))
             return [];
-        const content = readFileSync(filepath, 'utf-8');
+        const content = storage.readSync(filepath) ?? '';
         const replyMarker = '<!-- Replies: add your response below this line -->';
         const markerIdx = content.indexOf(replyMarker);
         if (markerIdx === -1)

@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { FSStorageProvider } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, type AgentClient } from '@bradygaster/squad-sdk';
 import { success, warn, info, dim, bold } from './output.js';
 import { fatal } from './errors.js';
 import { detectSquadDir } from './detect-squad-dir.js';
@@ -17,6 +17,7 @@ import { getPackageVersion, stampVersion, readInstalledVersion } from './version
 import { resolveSquadStateMcpSpec, type SquadStateMcpSpec } from './mcp-spec.js';
 export { resolveSquadStateMcpSpec } from './mcp-spec.js';
 import { ensureSquadStateMcpInRoot, tombstoneStaleSquadStateInProjectMcp } from './mcp-root.js';
+import { parseAgentClientSelection, scaffoldAgentClients } from './client-scaffolding.js';
 
 const storage = new FSStorageProvider();
 
@@ -145,6 +146,8 @@ function copyDirRecursive(src: string, dest: string, force = true): void {
 }
 
 export interface UpgradeOptions {
+  /** Override configured prompt-native clients for this upgrade. */
+  clients?: AgentClient[];
   migrateDirectory?: boolean;
   self?: boolean;
   force?: boolean;
@@ -572,9 +575,10 @@ export function ensureGitignore(dest: string): string[] {
 /**
  * Create missing infrastructure directories
  */
-export function ensureDirectories(dest: string): string[] {
+export function ensureDirectories(dest: string, includeCopilot = true): string[] {
   const created: string[] = [];
   for (const dir of ENSURE_DIRECTORIES) {
+    if (!includeCopilot && dir.startsWith('.github/')) continue;
     const fullPath = path.join(dest, dir);
     if (!storage.existsSync(fullPath)) {
       storage.mkdirSync(fullPath, { recursive: true });
@@ -771,7 +775,7 @@ function refreshSquadTemplatesDir(dest: string, templatesDir: string): void {
 /**
  * Run all ensure* checks and skill/template sync — shared by both code paths
  */
-async function runEnsureChecks(dest: string, templatesDir: string, filesUpdated: string[]): Promise<void> {
+async function runEnsureChecks(dest: string, templatesDir: string, filesUpdated: string[], includeCopilot = true): Promise<void> {
   const attrAdded = ensureGitattributes(dest);
   if (attrAdded.length > 0) {
     success(`ensured .gitattributes (${attrAdded.length} rules added)`);
@@ -784,7 +788,7 @@ async function runEnsureChecks(dest: string, templatesDir: string, filesUpdated:
     filesUpdated.push('.gitignore');
   }
 
-  const dirsCreated = ensureDirectories(dest);
+  const dirsCreated = ensureDirectories(dest, includeCopilot);
   if (dirsCreated.length > 0) {
     success(`created ${dirsCreated.length} missing directories`);
     filesUpdated.push(...dirsCreated);
@@ -809,19 +813,21 @@ async function runEnsureChecks(dest: string, templatesDir: string, filesUpdated:
     filesUpdated.push(...builtinAgents);
   }
 
-  const skillMigration = migrateLegacyCopilotSkills(dest);
-  if (skillMigration.migrated.length > 0) {
-    success(`migrated ${skillMigration.migrated.length} skill(s) from .copilot/skills/ → .github/skills/`);
-    filesUpdated.push(...skillMigration.migrated);
-  }
-  if (skillMigration.tombstoned.length > 0) {
-    success(`removed ${skillMigration.tombstoned.length} stale .copilot/skills entries (now live at .github/skills/)`);
-  }
+  if (includeCopilot) {
+    const skillMigration = migrateLegacyCopilotSkills(dest);
+    if (skillMigration.migrated.length > 0) {
+      success(`migrated ${skillMigration.migrated.length} skill(s) from .copilot/skills/ → .github/skills/`);
+      filesUpdated.push(...skillMigration.migrated);
+    }
+    if (skillMigration.tombstoned.length > 0) {
+      success(`removed ${skillMigration.tombstoned.length} stale .copilot/skills entries (now live at .github/skills/)`);
+    }
 
-  const skillCount = syncAllSkills(dest, templatesDir);
-  if (skillCount > 0) {
-    success(`synced ${skillCount} skills to .github/skills/`);
-    filesUpdated.push(`skills (${skillCount})`);
+    const skillCount = syncAllSkills(dest, templatesDir);
+    if (skillCount > 0) {
+      success(`synced ${skillCount} skills to .github/skills/`);
+      filesUpdated.push(`skills (${skillCount})`);
+    }
   }
 
   refreshSquadTemplatesDir(dest, templatesDir);
@@ -833,26 +839,51 @@ async function runEnsureChecks(dest: string, templatesDir: string, filesUpdated:
   // git root looking for .mcp.json) and tombstone any stale project-level
   // entry left by older Squad versions in `.copilot/mcp-config.json`.
   // No HOME modifications.
-  const pinnedSpec = await resolveSquadStateMcpSpec(getPackageVersion());
-  try {
-    const rootResult = ensureSquadStateMcpInRoot(dest, getPackageVersion(), pinnedSpec);
-    if (rootResult.written) {
-      success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(pinnedSpec)}) — Copilot CLI will auto-load on next invocation`);
-      filesUpdated.push('.mcp.json');
+  if (includeCopilot) {
+    try {
+      const pinnedSpec = await resolveSquadStateMcpSpec(getPackageVersion());
+      const rootResult = ensureSquadStateMcpInRoot(dest, getPackageVersion(), pinnedSpec);
+      if (rootResult.written) {
+        success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(pinnedSpec)}) — Copilot CLI will auto-load on next invocation`);
+        filesUpdated.push('.mcp.json');
+      }
+    } catch (err) {
+      warn(`Could not write .mcp.json: ${err instanceof Error ? err.message : err}`);
     }
-  } catch (err) {
-    warn(`Could not write .mcp.json: ${err instanceof Error ? err.message : err}`);
   }
   // iter-8: do NOT write to ~/.copilot/mcp-config.json on upgrade. The
   // repo-root .mcp.json write above is sufficient for Copilot CLI ≥1.0.59
   // (walks from cwd up looking for .mcp.json) AND for `copilot -p` from
   // the project root. Out-of-tree `copilot -p` should use
   // `--additional-mcp-config @.mcp.json`. See bradygaster/squad#1296.
-  const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
-  if (tomb.removed) {
-    success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
-    filesUpdated.push('.copilot/mcp-config.json (tombstoned)');
+  if (includeCopilot) {
+    const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
+    if (tomb.removed) {
+      success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
+      filesUpdated.push('.copilot/mcp-config.json (tombstoned)');
+    }
   }
+}
+
+function persistAndUpgradeClients(
+  dest: string,
+  squadDir: string,
+  templatesDir: string,
+  clients: AgentClient[],
+  filesUpdated: string[],
+): void {
+  const configPath = path.join(squadDir, 'config.json');
+  const config = readSquadConfig(squadDir);
+  config['clients'] = clients;
+  storage.writeSync(configPath, JSON.stringify(config, null, 2) + '\n');
+
+  const result = scaffoldAgentClients({
+    teamRoot: dest,
+    templatesDir,
+    clients,
+    overwrite: true,
+  });
+  filesUpdated.push(...result.createdFiles, ...result.updatedFiles);
 }
 
 /** Human-readable single-line description of an McpSpec for success() messages. */
@@ -931,6 +962,11 @@ export function ensureBuiltinAgents(dest: string, templatesDir: string): string[
   const builtins: Array<{ dirName: string; templateFile: string; displayName: string }> = [
     { dirName: 'Rai', templateFile: 'Rai-charter.md', displayName: 'Rai' },
     { dirName: 'fact-checker', templateFile: 'fact-checker-charter.md', displayName: 'Fact Checker' },
+    { dirName: 'spec', templateFile: 'agents/spec/charter.md', displayName: 'Specification Family' },
+    { dirName: 'spec-constitution', templateFile: 'agents/spec-constitution/charter.md', displayName: 'Specification Constitution' },
+    { dirName: 'spec-prd', templateFile: 'agents/spec-prd/charter.md', displayName: 'PRD Lead' },
+    { dirName: 'spec-index', templateFile: 'agents/spec-index/charter.md', displayName: 'Specification Index' },
+    { dirName: 'spec-feature', templateFile: 'agents/spec-feature/charter.md', displayName: 'Feature Specification Lead' },
   ];
 
   const created: string[] = [];
@@ -995,8 +1031,13 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
   }
 
   const agentDest = path.join(dest, '.github', 'agents', 'squad.agent.md');
-  const oldVersion = readInstalledVersion(agentDest) ?? '0.0.0';
   const squadConfig = readSquadConfig(squadDirInfo.path);
+  const configuredClients = Array.isArray(squadConfig['clients'])
+    ? parseAgentClientSelection(squadConfig['clients'] as string[])
+    : parseAgentClientSelection();
+  const clients = options.clients ?? configuredClients;
+  const includeCopilot = clients.includes('copilot');
+  const oldVersion = includeCopilot ? (readInstalledVersion(agentDest) ?? '0.0.0') : '0.0.0';
   const mcpConfigMode = detectMcpConfigMode(squadConfig, agentDest);
   const isGitHubForMcp = detectIsGitHubForMcp(dest, squadConfig);
 
@@ -1010,10 +1051,10 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
     info(`\n${bold('Dry run')} — previewing upgrade from ${oldVersion || 'unknown'} → ${cliVersion}\n`);
     const templatesDir = getTemplatesDir();
     const agentSrc = path.join(templatesDir, 'squad.agent.md.template');
-    if (storage.existsSync(agentSrc)) {
+    if (includeCopilot && storage.existsSync(agentSrc)) {
       writeAgentTemplate(agentSrc, agentDest, cliVersion, mcpConfigMode, isGitHubForMcp, { dryRun: true });
     }
-    const filesToUpgrade = TEMPLATE_MANIFEST.filter(f => f.overwriteOnUpgrade && f.source !== 'squad.agent.md.template');
+    const filesToUpgrade = TEMPLATE_MANIFEST.filter(f => f.overwriteOnUpgrade && f.source !== 'squad.agent.md.template' && (includeCopilot || !f.destination.startsWith('../.github/')));
     if (filesToUpgrade.length > 0) {
       info(`Would overwrite ${filesToUpgrade.length} squad-owned file(s):`);
       for (const file of filesToUpgrade) {
@@ -1037,7 +1078,7 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
     const workflowsSrc = path.join(templatesDir, 'workflows');
     const workflowsDest = path.join(dest, '.github', 'workflows');
 
-    if (storage.existsSync(workflowsSrc)) {
+    if (includeCopilot && storage.existsSync(workflowsSrc)) {
       const wfFiles = storage.listSync(workflowsSrc).filter(f => f.endsWith('.yml'));
       storage.mkdirSync(workflowsDest, { recursive: true });
 
@@ -1050,7 +1091,7 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
 
     // Refresh squad.agent.md
     const agentSrc = path.join(templatesDir, 'squad.agent.md.template');
-    if (storage.existsSync(agentSrc)) {
+    if (includeCopilot && storage.existsSync(agentSrc)) {
       storage.mkdirSync(path.dirname(agentDest), { recursive: true });
       writeAgentTemplate(agentSrc, agentDest, cliVersion, mcpConfigMode, isGitHubForMcp);
       success('upgraded squad.agent.md');
@@ -1060,7 +1101,8 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
     }
 
     // Run infrastructure ensure checks even when already current
-    await runEnsureChecks(dest, templatesDir, filesUpdated);
+    await runEnsureChecks(dest, templatesDir, filesUpdated, includeCopilot);
+    persistAndUpgradeClients(dest, squadDirInfo.path, templatesDir, clients, filesUpdated);
 
     return {
       fromVersion: oldVersion,
@@ -1074,20 +1116,24 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
   const templatesDir = getTemplatesDir();
   const agentSrc = path.join(templatesDir, 'squad.agent.md.template');
 
-  if (!storage.existsSync(agentSrc)) {
+  if (includeCopilot && !storage.existsSync(agentSrc)) {
     fatal('squad.agent.md.template not found in templates — installation may be corrupted');
   }
 
-  storage.mkdirSync(path.dirname(agentDest), { recursive: true });
-  writeAgentTemplate(agentSrc, agentDest, cliVersion, mcpConfigMode, isGitHubForMcp);
+  if (includeCopilot) {
+    storage.mkdirSync(path.dirname(agentDest), { recursive: true });
+    writeAgentTemplate(agentSrc, agentDest, cliVersion, mcpConfigMode, isGitHubForMcp);
+  }
 
   const fromLabel = oldVersion === '0.0.0' || !oldVersion ? 'unknown' : oldVersion;
-  success(`upgraded coordinator from ${fromLabel} to ${cliVersion}`);
-  filesUpdated.push('squad.agent.md');
+  if (includeCopilot) {
+    success(`upgraded coordinator from ${fromLabel} to ${cliVersion}`);
+    filesUpdated.push('squad.agent.md');
+  }
 
   // Upgrade squad-owned files from template manifest
   // Exclude squad.agent.md — already copied and version-stamped above
-  const filesToUpgrade = TEMPLATE_MANIFEST.filter(f => f.overwriteOnUpgrade && f.source !== 'squad.agent.md.template');
+  const filesToUpgrade = TEMPLATE_MANIFEST.filter(f => f.overwriteOnUpgrade && f.source !== 'squad.agent.md.template' && (includeCopilot || !f.destination.startsWith('../.github/')));
 
   for (const file of filesToUpgrade) {
     const srcPath = path.join(templatesDir, file.source);
@@ -1112,7 +1158,7 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
   const workflowsSrc = path.join(templatesDir, 'workflows');
   const workflowsDest = path.join(dest, '.github', 'workflows');
 
-  if (storage.existsSync(workflowsSrc)) {
+  if (includeCopilot && storage.existsSync(workflowsSrc)) {
     const wfFiles = storage.listSync(workflowsSrc).filter(f => f.endsWith('.yml'));
     storage.mkdirSync(workflowsDest, { recursive: true });
 
@@ -1132,7 +1178,7 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
   const copilotInstructionsDest = path.join(dest, '.github', 'copilot-instructions.md');
   const teamMdPath = path.join(squadDirInfo.path, 'team.md');
 
-  if (storage.existsSync(teamMdPath)) {
+  if (includeCopilot && storage.existsSync(teamMdPath)) {
     const teamContent = storage.readSync(teamMdPath) ?? '';
     const copilotEnabled = teamContent.includes('🤖 Coding Agent');
 
@@ -1145,7 +1191,8 @@ export async function runUpgrade(dest: string, options: UpgradeOptions = {}): Pr
   }
 
   // Run infrastructure ensure checks
-  await runEnsureChecks(dest, templatesDir, filesUpdated);
+  await runEnsureChecks(dest, templatesDir, filesUpdated, includeCopilot);
+  persistAndUpgradeClients(dest, squadDirInfo.path, templatesDir, clients, filesUpdated);
 
   console.log();
   info(`Upgrade complete: v${fromLabel} → v${cliVersion}`);

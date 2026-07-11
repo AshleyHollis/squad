@@ -98,6 +98,7 @@ import { runInit } from './cli/core/init.js';
 import { runCost } from './cli/commands/cost.js';
 import { getPackageVersion } from './cli/core/version.js';
 import { printCommandHelp, printGenericCommandHelp } from './cli/core/command-help.js';
+import { parseAgentClientSelection, type AgentClient } from './cli/core/client-scaffolding.js';
 
 // Lazy-load squad-sdk to avoid triggering @github/copilot-sdk import on Node 24+
 // (Issue: copilot-sdk has broken ESM imports - vscode-jsonrpc/node without .js extension)
@@ -115,6 +116,14 @@ const VERSION = getPackageVersion();
  */
 function getSquadStartDir(): string {
   return process.env['SQUAD_TEAM_ROOT'] || process.cwd();
+}
+
+function parseClientFlag(args: string[], defaultWhenMissing = true): AgentClient[] | undefined {
+  const index = args.indexOf('--client');
+  if (index === -1) return defaultWhenMissing ? parseAgentClientSelection() : undefined;
+  const value = args[index + 1];
+  if (!value) throw new Error('--client requires copilot, codex, or all');
+  return parseAgentClientSelection(value);
 }
 
 async function main(): Promise<void> {
@@ -156,6 +165,7 @@ async function main(): Promise<void> {
     console.log(`  ${BOLD}init${RESET}       Initialize Squad (markdown-only, default)`);
     console.log(`             Flags: --sdk (SDK builder syntax)`);
     console.log(`                    --roles (use base roles)`);
+    console.log(`                    --client copilot|codex|all (default: copilot)`);
     console.log(`                    --global (personal squad dir)`);
     console.log(`                    --no-workflows (skip CI setup)`);
     console.log(`                    --preset <name> (apply a preset after init)`);
@@ -163,6 +173,7 @@ async function main(): Promise<void> {
     console.log(`             Usage: init --mode remote <team-repo-path>`);
     console.log(`             Creates .squad/config.json pointing to an external team root`);
     console.log(`  ${BOLD}upgrade${RESET}    Update Squad-owned files to latest version`);
+    console.log(`             Flags: --client copilot|codex|all (override saved clients)`);
     console.log(`             Overwrites: squad.agent.md, templates dir (.squad/templates/)`);
     console.log(`             Never touches: .squad/ or .ai-team/ (your team state)`);
     console.log(`             Flags: --global (upgrade personal squad)`);
@@ -345,7 +356,7 @@ async function main(): Promise<void> {
       const { writeRemoteConfig } = await import('./cli/commands/init-remote.js');
       const dest = process.cwd();
       writeRemoteConfig(dest, teamPath);
-      await runInit(dest);
+      await runInit(dest, { clients: parseClientFlag(args) });
       return;
     }
 
@@ -355,13 +366,14 @@ async function main(): Promise<void> {
     const mcpFrontmatter = args.includes('--mcp-frontmatter');
     const sdk = args.includes('--sdk');
     const roles = args.includes('--roles');
+    const clients = parseClientFlag(args);
     const presetIdx = args.indexOf('--preset');
     const presetName = (presetIdx !== -1 && args[presetIdx + 1]) ? args[presetIdx + 1] : undefined;
     // Parse --state-backend flag for init
     const sbIdx = args.indexOf('--state-backend');
     const initStateBackend = (sbIdx !== -1 && args[sbIdx + 1]) ? args[sbIdx + 1] : undefined;
     // Global init: suppress workflows (no GitHub CI in ~/.config/squad/) and bootstrap personal squad
-    runInit(dest, { includeWorkflows: !noWorkflows && !hasGlobal, sdk, roles, isGlobal: hasGlobal, stateBackend: initStateBackend, mcpFrontmatter }).then(async () => {
+    runInit(dest, { clients, includeWorkflows: !noWorkflows && !hasGlobal, sdk, roles, isGlobal: hasGlobal, stateBackend: initStateBackend, mcpFrontmatter }).then(async () => {
       if (presetName) {
         const { seedBuiltinPresets, applyPreset } = await import('@bradygaster/squad-sdk/presets');
         const { resolvePresetsDir, ensureSquadHome } = await import('@bradygaster/squad-sdk/resolution');
@@ -408,6 +420,7 @@ async function main(): Promise<void> {
     const forceUpgrade = args.includes('--force');
     const insider = args.includes('--insider');
     const dryRun = args.includes('--dry-run');
+    const clients = parseClientFlag(args, false);
     const dest = hasGlobal ? (await lazySquadSdk()).resolveGlobalSquadPath() : getSquadStartDir();
 
     // Parse --state-backend for backend migration
@@ -472,6 +485,7 @@ async function main(): Promise<void> {
         self: selfUpgrade,
         force: forceUpgrade,
         dryRun,
+        clients,
       });
     }
 
@@ -971,7 +985,7 @@ async function main(): Promise<void> {
 
   if (cmd === 'doctor') {
     const { doctorCommand } = await import('./cli/commands/doctor.js');
-    await doctorCommand();
+    await doctorCommand(undefined, parseClientFlag(args, false));
     return;
   }
 

@@ -3,8 +3,8 @@
  *
  * Pluggable skill discovery from local filesystem or GitHub repos.
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { parseFrontmatter } from './skill-loader.js';
 // --- Local implementation ---
 export class LocalSkillSource {
@@ -12,40 +12,42 @@ export class LocalSkillSource {
     name = 'local';
     type = 'local';
     priority;
-    constructor(basePath, priority = 0) {
+    storage;
+    constructor(basePath, priority = 0, storage = new FSStorageProvider()) {
         this.basePath = basePath;
         this.priority = priority;
+        this.storage = storage;
     }
     get skillsDir() {
         const copilotDir = path.join(this.basePath, '.copilot', 'skills');
-        if (fs.existsSync(copilotDir))
+        if (this.storage.existsSync(copilotDir))
             return copilotDir;
         // Backward compat: fall back to legacy location
         return path.join(this.basePath, '.squad', 'skills');
     }
     async listSkills() {
-        if (!fs.existsSync(this.skillsDir))
+        if (!this.storage.existsSync(this.skillsDir))
             return [];
         let entries;
         try {
-            entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
+            entries = this.storage.listSync(this.skillsDir);
         }
         catch {
             return [];
         }
         const manifests = [];
-        for (const entry of entries) {
-            if (!entry.isDirectory())
+        for (const entryName of entries) {
+            if (!this.storage.isDirectorySync(path.join(this.skillsDir, entryName)))
                 continue;
-            const skillFile = path.join(this.skillsDir, entry.name, 'SKILL.md');
-            if (!fs.existsSync(skillFile))
+            const skillFile = path.join(this.skillsDir, entryName, 'SKILL.md');
+            if (!this.storage.existsSync(skillFile))
                 continue;
             try {
-                const raw = fs.readFileSync(skillFile, 'utf-8');
+                const raw = this.storage.readSync(skillFile) ?? '';
                 const { meta } = parseFrontmatter(raw);
                 manifests.push({
-                    id: entry.name,
-                    name: typeof meta.name === 'string' ? meta.name : entry.name,
+                    id: entryName,
+                    name: typeof meta.name === 'string' ? meta.name : entryName,
                     domain: typeof meta.domain === 'string' ? meta.domain : 'general',
                     source: 'local',
                 });
@@ -58,10 +60,10 @@ export class LocalSkillSource {
     }
     async getSkill(id) {
         const skillFile = path.join(this.skillsDir, id, 'SKILL.md');
-        if (!fs.existsSync(skillFile))
+        if (!this.storage.existsSync(skillFile))
             return null;
         try {
-            const raw = fs.readFileSync(skillFile, 'utf-8');
+            const raw = this.storage.readSync(skillFile) ?? '';
             const { meta, body } = parseFrontmatter(raw);
             if (!body)
                 return null;
@@ -80,10 +82,10 @@ export class LocalSkillSource {
     }
     async getContent(id) {
         const skillFile = path.join(this.skillsDir, id, 'SKILL.md');
-        if (!fs.existsSync(skillFile))
+        if (!this.storage.existsSync(skillFile))
             return null;
         try {
-            const raw = fs.readFileSync(skillFile, 'utf-8');
+            const raw = this.storage.readSync(skillFile) ?? '';
             const { body } = parseFrontmatter(raw);
             return body || null;
         }

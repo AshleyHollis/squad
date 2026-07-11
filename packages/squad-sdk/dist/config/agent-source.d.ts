@@ -2,6 +2,8 @@
  * Agent Source Registry
  * Pluggable agent discovery and loading
  */
+import type { StorageProvider } from '../storage/index.js';
+import type { SquadState } from '../state/squad-state.js';
 export interface AgentSource {
     readonly name: string;
     readonly type: 'local' | 'github' | 'marketplace';
@@ -34,9 +36,11 @@ export declare function parseCharterMetadata(content: string): {
 };
 export declare class LocalAgentSource implements AgentSource {
     private basePath;
+    private storage;
+    private state?;
     readonly name = "local";
     readonly type: "local";
-    constructor(basePath: string);
+    constructor(basePath: string, storage?: StorageProvider, state?: SquadState | undefined);
     /**
      * Resolve the agents directory, preferring .squad/agents over .ai-team/agents.
      */

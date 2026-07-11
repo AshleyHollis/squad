@@ -1,0 +1,2 @@
+.github/agents/squad.agent.md
+.github/skills/squad/SKILL.md

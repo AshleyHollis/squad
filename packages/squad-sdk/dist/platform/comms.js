@@ -6,21 +6,22 @@
  *
  * @module platform/comms
  */
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { FileLogCommunicationAdapter } from './comms-file-log.js';
 import { GitHubDiscussionsCommunicationAdapter } from './comms-github-discussions.js';
 import { ADODiscussionCommunicationAdapter } from './comms-ado-discussions.js';
 import { detectPlatform, getRemoteUrl, parseGitHubRemote, parseAzureDevOpsRemote } from './detect.js';
+const storage = new FSStorageProvider();
 /**
  * Read communication config from `.squad/config.json`.
  */
 function readCommsConfig(repoRoot) {
     const configPath = join(repoRoot, '.squad', 'config.json');
-    if (!existsSync(configPath))
+    if (!storage.existsSync(configPath))
         return undefined;
     try {
-        const raw = readFileSync(configPath, 'utf-8');
+        const raw = storage.readSync(configPath) ?? '';
         const parsed = JSON.parse(raw);
         if (parsed.communications && typeof parsed.communications === 'object') {
             return parsed.communications;
@@ -37,11 +38,11 @@ function readCommsConfig(repoRoot) {
  * 2. Auto-detect from platform: GitHub → GitHubDiscussions, ADO → ADOWorkItemDiscussions
  * 3. Fallback: FileLog (always works)
  */
-export function createCommunicationAdapter(repoRoot) {
+export async function createCommunicationAdapter(repoRoot) {
     const config = readCommsConfig(repoRoot);
     // Explicit config wins
     if (config?.channel) {
-        return createAdapterByChannel(config.channel, repoRoot);
+        return createAdapterByChannel(config.channel, repoRoot, config);
     }
     // Auto-detect from platform
     const platform = detectPlatform(repoRoot);
@@ -59,9 +60,9 @@ export function createCommunicationAdapter(repoRoot) {
             const configPath = join(repoRoot, '.squad', 'config.json');
             let adoOrg = info.org;
             let adoProject = info.project;
-            if (existsSync(configPath)) {
+            if (storage.existsSync(configPath)) {
                 try {
-                    const raw = readFileSync(configPath, 'utf-8');
+                    const raw = storage.readSync(configPath) ?? '';
                     const parsed = JSON.parse(raw);
                     const ado = parsed.ado;
                     if (ado?.org && typeof ado.org === 'string')
@@ -77,7 +78,7 @@ export function createCommunicationAdapter(repoRoot) {
     // Fallback: file-based logging (always available)
     return new FileLogCommunicationAdapter(repoRoot);
 }
-function createAdapterByChannel(channel, repoRoot) {
+async function createAdapterByChannel(channel, repoRoot, config) {
     const remoteUrl = getRemoteUrl(repoRoot);
     switch (channel) {
         case 'github-discussions': {
@@ -96,14 +97,41 @@ function createAdapterByChannel(channel, repoRoot) {
                 throw new Error(`Cannot parse ADO remote: ${remoteUrl}`);
             return new ADODiscussionCommunicationAdapter(info.org, info.project);
         }
-        case 'teams-webhook':
-            // Teams webhook adapter would go here — for now fall back to file log
-            console.warn('Teams webhook adapter not yet implemented — using file log fallback');
-            return new FileLogCommunicationAdapter(repoRoot);
+        case 'teams-graph': {
+            const { TeamsCommunicationAdapter } = await import('./comms-teams.js');
+            const teamsConfig = (config?.adapterConfig?.['teams-graph'] ?? readTeamsConfig(repoRoot) ?? {});
+            return new TeamsCommunicationAdapter(teamsConfig);
+        }
         case 'file-log':
             return new FileLogCommunicationAdapter(repoRoot);
         default:
             return new FileLogCommunicationAdapter(repoRoot);
     }
+}
+/**
+ * Read Teams-specific config from `.squad/config.json`.
+ * Looks for `communications.adapterConfig['teams-graph']` (preferred)
+ * then falls back to legacy `communications.teams` key.
+ */
+function readTeamsConfig(repoRoot) {
+    const configPath = join(repoRoot, '.squad', 'config.json');
+    if (!storage.existsSync(configPath))
+        return undefined;
+    try {
+        const raw = storage.readSync(configPath) ?? '';
+        const parsed = JSON.parse(raw);
+        const comms = parsed.communications;
+        // Prefer adapterConfig['teams-graph'] for consistency with CommunicationConfig
+        const adapter = comms?.adapterConfig;
+        if (adapter?.['teams-graph'] && typeof adapter['teams-graph'] === 'object') {
+            return adapter['teams-graph'];
+        }
+        // Legacy fallback: communications.teams
+        if (comms?.teams && typeof comms.teams === 'object') {
+            return comms.teams;
+        }
+    }
+    catch { /* ignore */ }
+    return undefined;
 }
 //# sourceMappingURL=comms.js.map

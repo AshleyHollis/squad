@@ -10,7 +10,8 @@
  *   2. Watchdog: Periodic health checks on session pool
  *   3. Cloud heartbeat: External health signal (future)
  */
-import { writeFile } from 'node:fs/promises';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const storage = new FSStorageProvider();
 // --- Ralph Monitor ---
 export class RalphMonitor {
     config;
@@ -119,7 +120,7 @@ export class RalphMonitor {
                 agents: Array.from(this.state.agents.entries()),
                 observations: this.state.observations,
             };
-            await writeFile(this.config.statePath, JSON.stringify(serializable, null, 2), 'utf-8');
+            await storage.write(this.config.statePath, JSON.stringify(serializable, null, 2));
         }
         this.eventBus = null;
     }

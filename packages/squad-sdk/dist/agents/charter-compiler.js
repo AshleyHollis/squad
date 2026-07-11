@@ -7,6 +7,9 @@
  */
 import { ConfigurationError } from '../adapter/errors.js';
 import { normalizeEol } from '../utils/normalize-eol.js';
+import { VALID_REASONING_EFFORTS } from '../config/models.js';
+/** Set form for fast lookup. */
+const VALID_EFFORTS = new Set(VALID_REASONING_EFFORTS);
 /**
  * Compile a charter.md file into a CustomAgentConfig.
  *
@@ -25,7 +28,7 @@ export function compileCharter(options) {
  * @throws {ConfigurationError} If charter is missing or malformed
  */
 export function compileCharterFull(options) {
-    const { agentName, charterPath, charterContent, teamContext, routingRules, decisions, configOverrides } = options;
+    const { agentName, charterPath, charterContent, teamContext, routingRules, decisions, pluginContext, configOverrides } = options;
     try {
         const parsed = parseCharterMarkdown(charterContent ?? '');
         // Build the complete prompt by composing sections
@@ -44,6 +47,11 @@ export function compileCharterFull(options) {
         if (decisions) {
             promptParts.push('\n\n## Relevant Decisions\n\n' + decisions);
         }
+        // Add enabled plugin guidance after built-in squad context. Plugins are
+        // declarative/static only; this section is the runtime consumption point.
+        if (pluginContext) {
+            promptParts.push('\n\n## Plugin Context\n\n' + pluginContext);
+        }
         // Append extra prompt from config overrides
         if (configOverrides?.extraPrompt) {
             promptParts.push('\n\n' + configOverrides.extraPrompt);
@@ -58,6 +66,12 @@ export function compileCharterFull(options) {
             : `${role || 'Agent'}`;
         // Resolve model: config override > charter preference
         const resolvedModel = configOverrides?.model || parsed.modelPreference;
+        // Resolve reasoning effort: config override > charter preference
+        // Normalize: "auto" and invalid values resolve to undefined
+        const configEffort = configOverrides?.reasoningEffort?.toLowerCase();
+        const charterEffort = parsed.reasoningEffort; // already validated during parsing
+        const validConfigEffort = configEffort && configEffort !== 'auto' && VALID_EFFORTS.has(configEffort) ? configEffort : undefined;
+        const resolvedReasoningEffort = validConfigEffort || charterEffort;
         // Resolve tools: config override > charter-extracted tools
         const resolvedTools = configOverrides?.tools;
         return {
@@ -68,6 +82,7 @@ export function compileCharterFull(options) {
             infer: true,
             tools: resolvedTools ?? null,
             resolvedModel,
+            resolvedReasoningEffort,
             resolvedTools,
             parsed,
         };
@@ -145,6 +160,19 @@ export function parseCharterMarkdown(content) {
         const fallbackMatch = modelContent.match(/\*\*Fallback:\*\*\s*(.+)/i);
         if (fallbackMatch) {
             result.modelFallback = fallbackMatch[1].trim();
+        }
+        const effortMatch = modelContent.match(/\*\*Reasoning Effort:\*\*\s*(.+)/i);
+        if (effortMatch) {
+            const raw = effortMatch[1].trim().toLowerCase();
+            // Normalize: "auto" → undefined, invalid values → undefined
+            if (raw !== 'auto' && VALID_EFFORTS.has(raw)) {
+                result.reasoningEffort = raw;
+            }
+            else if (raw !== 'auto') {
+                // Surface invalid charter input to the author instead of dropping it silently.
+                console.warn(`[squad] charter parse: ignoring invalid reasoning effort "${raw}" `
+                    + `(expected ${VALID_REASONING_EFFORTS.join(', ')}, or auto)`);
+            }
         }
     }
     // Extract ## Collaboration section

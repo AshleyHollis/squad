@@ -51,7 +51,12 @@ export interface GhPrListOptions {
  */
 export declare function ghAvailable(): Promise<boolean>;
 /**
- * Check if gh CLI is authenticated
+ * Check if gh CLI is authenticated.
+ *
+ * Uses `gh auth token` instead of `gh auth status` because the latter
+ * returns a non-zero exit code when ANY account in the keyring has an
+ * invalid token — even if the active account (e.g. via GH_TOKEN) is
+ * perfectly fine.  `gh auth token` only checks the active account.
  */
 export declare function ghAuthenticated(): Promise<boolean>;
 /**
@@ -73,7 +78,8 @@ export interface GhRateLimit {
  */
 export declare function ghRateLimitCheck(): Promise<GhRateLimit>;
 /**
- * Detect if an error is a GitHub 429 rate limit error.
+ * Detect if an error is a GitHub rate-limit error (429 or explicit rate-limit messages).
+ * Does NOT match bare 403 — that indicates an auth/permissions error, not a transient rate limit.
  */
 export declare function isRateLimitError(err: unknown): boolean;
 //# sourceMappingURL=gh-cli.d.ts.map

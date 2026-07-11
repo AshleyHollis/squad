@@ -1,7 +1,7 @@
 {
   "name": "@bradygaster/squad-sdk",
   "version": "0.11.0",
-  "description": "Squad SDK — Programmable multi-agent runtime for GitHub Copilot",
+  "description": "Squad SDK — Client-neutral multi-agent configuration and runtime",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

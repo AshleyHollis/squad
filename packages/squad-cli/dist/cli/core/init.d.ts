@@ -2,6 +2,7 @@
  * Init command implementation — uses SDK
  * Scaffolds a new Squad project with templates, workflows, and directory structure
  */
+import { type AgentClient } from '@bradygaster/squad-sdk';
 /**
  * Detect if the target directory is inside a parent git repo.
  * Returns the normalized git root path if a parent repo is detected,
@@ -16,6 +17,8 @@ export declare function typewrite(text: string, charMs?: number): Promise<void>;
  * Options for the init command.
  */
 export interface RunInitOptions {
+    /** Prompt-native clients to scaffold (default: Copilot for compatibility). */
+    clients?: AgentClient[];
     /** Project description prompt — stored for REPL auto-casting. */
     prompt?: string;
     /** If true, disable extraction from consult sessions (read-only consultations) */
@@ -28,6 +31,10 @@ export interface RunInitOptions {
     roles?: boolean;
     /** If true, this is a global (personal squad) init — bootstrap personal-squad/ dir */
     isGlobal?: boolean;
+    /** State backend to configure at init time (local, orphan, two-layer) */
+    stateBackend?: string;
+    /** If true, write MCP server config into squad.agent.md frontmatter instead of .copilot/mcp-config.json */
+    mcpFrontmatter?: boolean;
 }
 /**
  * Main init command handler

@@ -6,11 +6,13 @@
  * - Management: status tracking, message handling
  * - Destruction: graceful shutdown and history saving
  */
-import { compileCharter } from './charter-compiler.js';
+import { compileCharterFull } from './charter-compiler.js';
 import { resolveModel } from './model-selector.js';
+import { VALID_REASONING_EFFORTS } from '../config/models.js';
 import { ConfigurationError, SessionLifecycleError } from '../adapter/errors.js';
-import * as fs from 'fs/promises';
 import * as path from 'path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+import { buildActivePluginContext } from '../marketplace/plugin-state.js';
 import { trace, SpanStatusCode } from '../runtime/otel-api.js';
 import { recordAgentSpawn, recordAgentDestroy, recordAgentError } from '../runtime/otel-metrics.js';
 const tracer = trace.getTracer('squad-sdk');
@@ -23,12 +25,14 @@ const tracer = trace.getTracer('squad-sdk');
 export class AgentLifecycleManager {
     client;
     teamRoot;
+    storage;
     defaultIdleTimeout;
     agents = new Map();
     idleCheckTimer = null;
     constructor(config) {
         this.client = config.client;
         this.teamRoot = config.teamRoot;
+        this.storage = config.storage ?? new FSStorageProvider();
         this.defaultIdleTimeout = config.defaultIdleTimeout ?? 300_000; // 5 minutes
         // Start idle timeout checker
         this.startIdleChecker();
@@ -51,48 +55,61 @@ export class AgentLifecycleManager {
         const span = tracer.startSpan('squad.lifecycle.spawnAgent');
         span.setAttribute('agent.name', options.agentName);
         span.setAttribute('task.type', options.taskType ?? 'code');
-        const { agentName, task, taskType = 'code', modelOverride, teamContext, routingRules, decisions, idleTimeout = this.defaultIdleTimeout, } = options;
+        const { agentName, task, taskType = 'code', modelOverride, reasoningEffortOverride, teamContext, routingRules, decisions, idleTimeout = this.defaultIdleTimeout, } = options;
         try {
             // Step 1: Read charter.md
-            const charterPath = path.join(this.teamRoot, '.ai-team', 'agents', agentName, 'charter.md');
-            let charterContent;
-            try {
-                charterContent = await fs.readFile(charterPath, 'utf-8');
+            const squadCharterPath = path.join(this.teamRoot, '.squad', 'agents', agentName, 'charter.md');
+            const legacyCharterPath = path.join(this.teamRoot, '.ai-team', 'agents', agentName, 'charter.md');
+            let charterPath = squadCharterPath;
+            let charterContent = await this.storage.read(charterPath);
+            if (charterContent === undefined) {
+                charterPath = legacyCharterPath;
+                charterContent = await this.storage.read(charterPath);
             }
-            catch (error) {
+            if (charterContent === undefined) {
                 throw new ConfigurationError(`Charter not found for agent '${agentName}' at ${charterPath}`, {
                     agentName,
                     operation: 'spawnAgent',
                     timestamp: new Date(),
                     metadata: { charterPath },
-                }, error instanceof Error ? error : undefined);
+                });
             }
             // Step 2: Compile charter
             const compileOptions = {
                 agentName,
                 charterPath,
+                charterContent,
                 teamContext,
                 routingRules,
                 decisions,
+                pluginContext: await buildActivePluginContext(this.storage, path.join(this.teamRoot, '.squad')),
             };
-            const agentConfig = compileCharter(compileOptions);
+            const agentConfig = compileCharterFull(compileOptions);
             // Step 3: Resolve model
             const modelOptions = {
                 userOverride: modelOverride,
-                charterPreference: agentConfig.prompt.includes('## Model')
-                    ? this.extractModelPreference(charterContent)
-                    : undefined,
+                charterPreference: agentConfig.resolvedModel !== undefined
+                    ? agentConfig.resolvedModel
+                    : this.extractModelPreference(charterContent),
                 taskType,
                 agentRole: agentName,
-                detectHostSession: true,
             };
             const resolvedModel = resolveModel(modelOptions);
             // Step 4: Create session
+            // Use compiled charter's resolved reasoning effort (already validated/normalized),
+            // with spawn-time override taking precedence. Validate before passing to session.
+            const rawEffort = reasoningEffortOverride
+                || agentConfig.resolvedReasoningEffort
+                || undefined;
+            const validEffort = rawEffort && rawEffort !== 'auto' && VALID_REASONING_EFFORTS.includes(rawEffort)
+                ? rawEffort
+                : undefined;
             const sessionConfig = {
                 model: resolvedModel.model,
                 systemMessage: {
                     content: agentConfig.prompt,
                 },
+                ...(validEffort ? { reasoningEffort: validEffort } : {}),
             };
             const session = await this.client.createSession(sessionConfig);
             // Step 5: Create handle with event handlers

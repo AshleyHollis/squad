@@ -1,23 +1,36 @@
-# Copilot Client Compatibility Matrix
+# Agent Client Compatibility Matrix
 
 > **Quick answer:** Not sure which interface to use? See [Choose your interface](../get-started/choose-your-interface.md) for a concise decision tree and comparison.
 
-Squad runs on multiple Copilot surfaces — each with its own agent spawning mechanism, tool set, and constraints. This document maps Squad's core capabilities across CLI, VS Code, JetBrains, and GitHub.com to help you understand what works where.
+Squad keeps one canonical `.squad/` across Codex and GitHub Copilot. Each client has its own discovery files, spawning tools, and constraints.
 
 ## Quick Reference
 
-| Feature | CLI | VS Code | JetBrains | GitHub.com |
-|---------|-----|---------|-----------|-----------|
-| **Sub-agent spawning** | ✅ `task` tool | ✅ `runSubagent` / `agent` | ⚠️ Limited | ❌ Not available |
-| **Agent type selection** | ✅ Full (`general-purpose`, `explore`, `task`, `code-review`) | ✅ Custom agents | ⚠️ Limited | ❌ Not available |
-| **Per-spawn model selection** | ✅ Dynamic (4-layer hierarchy) | ⚠️ Static (custom agent frontmatter) | ? | ? |
-| **Background/async execution** | ✅ `mode: "background"` (fire-and-forget) | ⚠️ Sync only (parallel concurrent) | ? | ? |
-| **Parallel fan-out** | ✅ Background tasks + `read_agent` | ✅ Multiple subagents in one turn | ? | ? |
-| **File discovery (.github/agents/)** | ✅ Automatic | ✅ Automatic | ? | ? |
-| **`.ai-team/` file access (read)** | ✅ Full | ✅ Full (workspace-scoped) | ? | ? |
-| **`.ai-team/` file access (write)** | ✅ Full | ✅ Full (with approval prompt) | ? | ? |
-| **SQL tool** | ✅ Available | ❌ Not available | ❌ Not available | ❌ Not available |
-| **MCP server access** | ✅ Full | ✅ Full (inherited) | ⚠️ Limited | ⚠️ Limited |
+| Feature | Codex | Copilot CLI | VS Code | JetBrains | GitHub.com |
+|---------|-------|-------------|---------|-----------|-----------|
+| **Project discovery** | ✅ `AGENTS.md` | ✅ `.github/agents/` | ✅ `.github/agents/` | ⚠️ Limited | ❌ Not available |
+| **Reusable workflows** | ✅ `.agents/skills/` | ✅ `.github/skills/` | ✅ `.github/skills/` | ⚠️ Limited | ❌ Not available |
+| **Project agent profiles** | ✅ `.codex/agents/*.toml` | ✅ prompt dispatch | ✅ custom agents | ⚠️ Limited | ❌ Not available |
+| **Sub-agent spawning** | ✅ Bounded, depth one | ✅ `task` tool | ✅ `runSubagent` / `agent` | ⚠️ Limited | ❌ Not available |
+| **Agent type selection** | ✅ Generated profiles | ✅ Full (`general-purpose`, `explore`, `task`, `code-review`) | ✅ Custom agents | ⚠️ Limited | ❌ Not available |
+| **Per-spawn model selection** | ✅ Profile + override | ✅ Dynamic (4-layer hierarchy) | ⚠️ Static (custom agent frontmatter) | ? | ? |
+| **Background/async execution** | ⚠️ Task-scoped | ✅ `mode: "background"` (fire-and-forget) | ⚠️ Sync only (parallel concurrent) | ? | ? |
+| **Parallel fan-out** | ✅ Independent work | ✅ Background tasks + `read_agent` | ✅ Multiple subagents in one turn | ? | ? |
+| **File discovery** | ✅ `AGENTS.md` | ✅ `.github/agents/` | ✅ `.github/agents/` | ? | ? |
+| **`.squad/` file access (read)** | ✅ Full | ✅ Full | ✅ Full (workspace-scoped) | ? | ? |
+| **`.squad/` file access (write)** | ✅ Full | ✅ Full | ✅ Full (with approval prompt) | ? | ? |
+| **SQL tool** | ❌ Not required | ✅ Available | ❌ Not available | ❌ Not available | ❌ Not available |
+| **MCP server access** | ✅ When configured | ✅ Full | ✅ Full (inherited) | ⚠️ Limited | ⚠️ Limited |
+
+## Codex
+
+Initialize a Codex-only project with `squad init --client codex`, or scaffold both surfaces with `squad init --client all`. Upgrades and doctor checks use the client selection saved in `.squad/config.json` unless `--client` overrides it.
+
+Codex uses a small managed block in `AGENTS.md`, reusable workflows in `.agents/skills/`, and narrow role profiles in `.codex/agents/`. Squad preserves domain identities and histories in `.squad/`, spawning a depth-one subagent only for bounded relevant work. Independent exploration and review can run in parallel; overlapping writers are serialized.
+
+New-app requests route to `$squad-prd`. New-feature requests route to `$squad-feature`. Interviews and phase approvals are the default; say `quick` or `skip interviews` to opt into the shortened path.
+
+Codex v1 does not emulate Copilot SDK sessions, tunnels, remote control, watch/triage daemons, or runtime telemetry.
 
 **Legend:**
 - ✅ **Works** — Feature is fully supported with no degradation

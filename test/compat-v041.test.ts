@@ -482,14 +482,12 @@ describe('Compat v0.4.1: Model Catalog', () => {
     expect(isModelAvailable('gpt-4.1')).toBe(true);
   });
 
-  it('premium fallback chain leads with the user-preferred flagship', () => {
-    // GPT-5.5 leads premium; claude-opus-4.7 is second
-    expect(DEFAULT_FALLBACK_CHAINS.premium[0]).toBe('gpt-5.5');
+  it('premium fallback chain starts with opus', () => {
+    expect(DEFAULT_FALLBACK_CHAINS.premium[0]).toBe('claude-opus-4.6');
   });
 
-  it('standard fallback chain leads with the user-preferred flagship', () => {
-    // GPT-5.5 leads standard; claude-sonnet-4.6 is second
-    expect(DEFAULT_FALLBACK_CHAINS.standard[0]).toBe('gpt-5.5');
+  it('standard fallback chain starts with sonnet', () => {
+    expect(DEFAULT_FALLBACK_CHAINS.standard[0]).toBe('claude-sonnet-4.6');
   });
 
   it('fast fallback chain starts with haiku', () => {

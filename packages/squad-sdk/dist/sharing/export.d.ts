@@ -28,6 +28,7 @@ export interface ExportBundle {
     agents: AgentCharter[];
     skills: string[];
     routingRules: ExportRoutingRule[];
+    routingFile?: string;
     metadata: ExportMetadata;
     history?: Record<string, unknown>[];
 }

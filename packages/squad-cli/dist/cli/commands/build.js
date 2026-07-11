@@ -16,11 +16,12 @@
  *
  * @module cli/commands/build
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
 import { success, warn, info, dim, BOLD, RESET, YELLOW, GREEN, RED } from '../core/output.js';
 import { fatal } from '../core/errors.js';
+import { effectiveSquadDir } from '../core/effective-squad-dir.js';
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -42,13 +43,14 @@ const PROTECTED_DIRS = new Set([
  *   3. squad.config.js
  */
 async function loadSquadConfig(cwd) {
+    const storage = new FSStorageProvider();
     const candidates = [
         path.join(cwd, 'squad', 'index.ts'),
         path.join(cwd, 'squad.config.ts'),
         path.join(cwd, 'squad.config.js'),
     ];
     for (const candidate of candidates) {
-        if (fs.existsSync(candidate)) {
+        if (storage.existsSync(candidate)) {
             try {
                 const url = pathToFileURL(candidate).href;
                 const mod = await import(url);
@@ -211,7 +213,7 @@ function generateCeremoniesDispatchTable(ceremonies) {
         const schedule = c.schedule ?? '—';
         const participants = c.participants?.join(', ') ?? '—';
         const slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-        const skillPath = `.copilot/skills/ceremony-${slug}/SKILL.md`;
+        const skillPath = `.github/skills/ceremony-${slug}/SKILL.md`;
         lines.push(`| ${c.name} | ${trigger} | ${schedule} | ${participants} | \`${skillPath}\` |`);
     }
     lines.push('');
@@ -300,7 +302,7 @@ function buildFilePlan(config) {
             for (const c of config.ceremonies) {
                 const slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
                 files.push({
-                    relPath: `.copilot/skills/ceremony-${slug}/SKILL.md`,
+                    relPath: `.github/skills/ceremony-${slug}/SKILL.md`,
                     content: generateCeremonySkillFile(c),
                 });
             }
@@ -317,7 +319,7 @@ function buildFilePlan(config) {
     if (config.skills && config.skills.length > 0) {
         for (const skill of config.skills) {
             files.push({
-                relPath: `.copilot/skills/${skill.name}/SKILL.md`,
+                relPath: `.github/skills/${skill.name}/SKILL.md`,
                 content: generateSkillFile(skill),
             });
         }
@@ -336,7 +338,8 @@ function isProtected(relPath) {
     }
     return false;
 }
-function writeFiles(cwd, files) {
+function writeFiles(cwd, files, stateDir) {
+    const storage = new FSStorageProvider();
     let written = 0;
     let skipped = 0;
     const drifted = [];
@@ -345,28 +348,33 @@ function writeFiles(cwd, files) {
             skipped++;
             continue;
         }
-        const absPath = path.join(cwd, file.relPath);
-        const dir = path.dirname(absPath);
-        if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-        }
-        fs.writeFileSync(absPath, file.content, 'utf-8');
+        // When state is externalized, .squad/ paths are written to the external dir
+        const baseDir = (stateDir && file.relPath.startsWith('.squad/'))
+            ? path.join(stateDir, file.relPath.slice('.squad/'.length))
+            : path.join(cwd, file.relPath);
+        const absPath = (stateDir && file.relPath.startsWith('.squad/'))
+            ? baseDir
+            : path.join(cwd, file.relPath);
+        storage.writeSync(absPath, file.content);
         written++;
     }
     return { files, written, skipped, drifted };
 }
-function checkDrift(cwd, files) {
+function checkDrift(cwd, files, stateDir) {
+    const storage = new FSStorageProvider();
     const drifted = [];
     const clean = [];
     for (const file of files) {
         if (isProtected(file.relPath))
             continue;
-        const absPath = path.join(cwd, file.relPath);
-        if (!fs.existsSync(absPath)) {
+        const absPath = (stateDir && file.relPath.startsWith('.squad/'))
+            ? path.join(stateDir, file.relPath.slice('.squad/'.length))
+            : path.join(cwd, file.relPath);
+        const existing = storage.readSync(absPath);
+        if (existing === undefined) {
             drifted.push(file.relPath);
             continue;
         }
-        const existing = fs.readFileSync(absPath, 'utf-8');
         if (existing !== file.content) {
             drifted.push(file.relPath);
         }
@@ -389,6 +397,18 @@ export async function runBuild(cwd, options = {}) {
         info(`   For now, run ${BOLD}squad build${RESET} manually after changes.`);
         return;
     }
+    // Resolve effective state directory (respects externalized state)
+    let stateDir;
+    try {
+        const dirs = effectiveSquadDir(cwd);
+        if (dirs.stateDir !== dirs.local.path) {
+            stateDir = dirs.stateDir;
+            dim(`  State dir: ${stateDir} (externalized)`);
+        }
+    }
+    catch {
+        // No .squad/ found — build will proceed with default cwd-relative writes
+    }
     // Load config
     const { config, source } = await loadSquadConfig(cwd);
     dim(`  Config: ${path.relative(cwd, source) || source}`);
@@ -400,7 +420,7 @@ export async function runBuild(cwd, options = {}) {
     }
     // --check mode
     if (options.check) {
-        const { drifted, clean } = checkDrift(cwd, files);
+        const { drifted, clean } = checkDrift(cwd, files, stateDir);
         if (drifted.length === 0) {
             success(`All ${clean.length} generated files match disk — no drift detected.`);
             return;
@@ -414,9 +434,10 @@ export async function runBuild(cwd, options = {}) {
     }
     // --dry-run mode
     if (options.dryRun) {
+        const dryRunStorage = new FSStorageProvider();
         info(`\n${BOLD}Dry run${RESET} — would generate ${files.length} file(s):\n`);
         for (const file of files) {
-            const exists = fs.existsSync(path.join(cwd, file.relPath));
+            const exists = dryRunStorage.existsSync(path.join(cwd, file.relPath));
             const label = exists ? `${YELLOW}overwrite${RESET}` : `${GREEN}create${RESET}`;
             console.log(`  ${label}  ${file.relPath}`);
         }
@@ -424,7 +445,7 @@ export async function runBuild(cwd, options = {}) {
         return;
     }
     // Default: write files
-    const result = writeFiles(cwd, files);
+    const result = writeFiles(cwd, files, stateDir);
     success(`squad build complete — generated ${result.written} file(s)`);
     if (result.skipped > 0) {
         dim(`  (${result.skipped} protected file(s) skipped)`);

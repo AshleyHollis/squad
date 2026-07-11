@@ -7,7 +7,9 @@
  * - Destruction: graceful shutdown and history saving
  */
 import { SquadClientWithPool } from '../client/index.js';
+import type { SquadReasoningEffort } from '../adapter/types.js';
 import { type TaskType } from './model-selector.js';
+import type { StorageProvider } from '../storage/storage-provider.js';
 /**
  * Agent handle status.
  */
@@ -52,6 +54,8 @@ export interface SpawnAgentOptions {
     taskType?: TaskType;
     /** User-specified model override */
     modelOverride?: string;
+    /** User-specified reasoning effort override */
+    reasoningEffortOverride?: SquadReasoningEffort;
     /** Team context content (team.md) */
     teamContext?: string;
     /** Routing rules content */
@@ -69,6 +73,8 @@ export interface LifecycleManagerConfig {
     client: SquadClientWithPool;
     /** Path to team root directory */
     teamRoot: string;
+    /** Storage provider for file I/O (default: FSStorageProvider) */
+    storage?: StorageProvider;
     /** Default idle timeout (default: 5 minutes) */
     defaultIdleTimeout?: number;
 }
@@ -81,6 +87,7 @@ export interface LifecycleManagerConfig {
 export declare class AgentLifecycleManager {
     private client;
     private teamRoot;
+    private storage;
     private defaultIdleTimeout;
     private agents;
     private idleCheckTimer;

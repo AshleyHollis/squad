@@ -3,7 +3,7 @@
 > ⚠️ **Experimental** — Squad is alpha software. APIs, commands, and behavior may change between releases.
 
 
-Three ways to get Squad running. Pick the one that fits.
+Squad can initialize GitHub Copilot, Codex, or both while sharing one `.squad/` source of truth.
 
 ---
 
@@ -49,6 +49,14 @@ squad watch
 squad start --tunnel
 ```
 
+For Codex, initialize the repository and then open it in Codex:
+
+```bash
+squad init --client codex
+```
+
+This creates a managed Squad block in `AGENTS.md`, reusable workflows under `.agents/skills/`, and on-demand project agent profiles under `.codex/agents/`. Use `$squad-prd` for a new app and `$squad-feature` for a feature. To retain both your existing Copilot workflow and Codex, use `squad init --client all`.
+
 ### One-off with npx
 
 No install needed — run the latest version directly:
@@ -81,6 +89,7 @@ Pick based on what you're doing:
 | Try Squad quickly | **CLI** with `npx` | No install needed. Run `npx @bradygaster/squad-cli init` and you're testing it. |
 | Use Squad across all projects | **CLI** with `--global` | One install. Works everywhere. Run `squad` from any terminal. |
 | Work inside VS Code | **VS Code** (just open your project) | Already using Copilot? Squad just works. Same `.squad/` directory as CLI. |
+| Work in Codex | **CLI init + Codex runtime** | Run `squad init --client codex`; Codex uses `AGENTS.md`, skills, and on-demand project agents. |
 | Build tools on top of Squad | **SDK** | Typed APIs, routing config, agent lifecycle hooks. Programmatic access to everything. |
 
 Can't decide? → Start with **CLI**. You can always add VS Code or the SDK later. Your `.squad/` directory works identically everywhere.

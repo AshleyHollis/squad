@@ -25,6 +25,10 @@ export declare class GitHubAdapter implements PlatformAdapter {
         type?: string;
     }): Promise<WorkItem>;
     addTag(workItemId: number, tag: string): Promise<void>;
+    ensureTag(tag: string, options?: {
+        color?: string;
+        description?: string;
+    }): Promise<void>;
     removeTag(workItemId: number, tag: string): Promise<void>;
     addComment(workItemId: number, comment: string): Promise<void>;
     listPullRequests(options: {
@@ -38,6 +42,7 @@ export declare class GitHubAdapter implements PlatformAdapter {
         description?: string;
     }): Promise<PullRequest>;
     mergePullRequest(id: number): Promise<void>;
+    ensureAuth(preferredUser?: string): Promise<void>;
     createBranch(name: string, fromBranch?: string): Promise<void>;
 }
 //# sourceMappingURL=github.d.ts.map

@@ -7,6 +7,7 @@
  *
  * @module config/legacy-fallback
  */
+import type { StorageProvider } from '../storage/index.js';
 import type { SquadConfig, RoutingRule } from '../runtime/config.js';
 /**
  * Legacy configuration extracted from squad.agent.md and .ai-team/ files.
@@ -50,7 +51,7 @@ export interface LegacyAgentDef {
  * @param dir - Project root directory
  * @returns true if legacy format is detected
  */
-export declare function detectLegacySetup(dir: string): boolean;
+export declare function detectLegacySetup(dir: string, storage?: StorageProvider): boolean;
 /**
  * Load and parse a legacy squad.agent.md file from the given directory.
  *
@@ -63,7 +64,7 @@ export declare function detectLegacySetup(dir: string): boolean;
  * @param dir - Project root directory
  * @returns Parsed LegacyConfig, or undefined if no legacy file found
  */
-export declare function loadLegacyAgentMd(dir: string): LegacyConfig | undefined;
+export declare function loadLegacyAgentMd(dir: string, storage?: StorageProvider): LegacyConfig | undefined;
 /**
  * Merge a legacy configuration with a typed SquadConfig.
  *

@@ -6,10 +6,11 @@
  *
  * @module runtime/config
  */
-import { readFileSync, existsSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { pathToFileURL } from 'url';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
 import { MODELS } from './constants.js';
+const storage = new FSStorageProvider();
 // ============================================================================
 // Default Configuration
 // ============================================================================
@@ -111,7 +112,7 @@ export function discoverConfigFile(cwd = process.cwd()) {
     while (true) {
         for (const configFile of configFiles) {
             const configPath = join(currentDir, configFile);
-            if (existsSync(configPath)) {
+            if (storage.existsSync(configPath)) {
                 return configPath;
             }
         }
@@ -149,7 +150,7 @@ export async function loadConfig(cwd = process.cwd()) {
         { path: join(resolvedCwd, '.squad', 'config.json'), type: 'json' }
     ];
     for (const { path: configPath, type } of localConfigs) {
-        if (existsSync(configPath)) {
+        if (storage.existsSync(configPath)) {
             try {
                 if (type === 'ts' || type === 'js') {
                     const configUrl = pathToFileURL(configPath).href;
@@ -166,7 +167,7 @@ export async function loadConfig(cwd = process.cwd()) {
                     };
                 }
                 else {
-                    const content = readFileSync(configPath, 'utf-8');
+                    const content = storage.readSync(configPath) ?? '';
                     const config = JSON.parse(content);
                     const validated = validateConfig(config);
                     return {
@@ -203,7 +204,7 @@ export async function loadConfig(cwd = process.cwd()) {
                 };
             }
             else {
-                const content = readFileSync(discoveredPath, 'utf-8');
+                const content = storage.readSync(discoveredPath) ?? '';
                 const config = JSON.parse(content);
                 const validated = validateConfig(config);
                 return {
@@ -439,9 +440,9 @@ export function loadConfigSync(cwd = process.cwd()) {
     const resolvedCwd = resolve(cwd);
     // Only check squad.config.json (sync loading of .ts not supported)
     const jsonConfigPath = join(resolvedCwd, 'squad.config.json');
-    if (existsSync(jsonConfigPath)) {
+    if (storage.existsSync(jsonConfigPath)) {
         try {
-            const content = readFileSync(jsonConfigPath, 'utf-8');
+            const content = storage.readSync(jsonConfigPath) ?? '';
             const config = JSON.parse(content);
             const validated = validateConfig(config);
             return {

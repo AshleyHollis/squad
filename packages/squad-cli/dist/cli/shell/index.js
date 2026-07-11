@@ -5,7 +5,6 @@
  * Manages CopilotSDK sessions and routes messages to agents/coordinator.
  */
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve as pathResolve } from 'node:path';
 import React from 'react';
 import { render } from 'ink';
@@ -17,7 +16,7 @@ import { StreamBridge } from './stream-bridge.js';
 import { ShellLifecycle, loadWelcomeData } from './lifecycle.js';
 import { SquadClient } from '@bradygaster/squad-sdk/client';
 import { RateLimitError } from '@bradygaster/squad-sdk/adapter/errors';
-import { initSquadTelemetry, TIMEOUTS, StreamingPipeline, recordAgentSpawn, recordAgentDuration, recordAgentError, recordAgentDestroy, RuntimeEventBus, resolveSquad, resolveGlobalSquadPath } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, initSquadTelemetry, TIMEOUTS, StreamingPipeline, recordAgentSpawn, recordAgentDuration, recordAgentError, recordAgentDestroy, RuntimeEventBus, resolveSquad, resolveGlobalSquadPath, loadDirConfig, resolveExternalStateDir } from '@bradygaster/squad-sdk';
 import { enableShellMetrics, recordShellSessionDuration, recordAgentResponseLatency, recordShellError } from './shell-metrics.js';
 import { parseAgentFromDescription } from './agent-name-parser.js';
 import { buildCoordinatorPrompt, buildInitModePrompt, parseCoordinatorResponse, hasRosterEntries } from './coordinator.js';
@@ -46,11 +45,12 @@ export { sdkDisconnectGuidance, teamConfigGuidance, agentSessionGuidance, generi
 export { enableShellMetrics, recordShellSessionDuration, recordAgentResponseLatency, recordShellError, isShellTelemetryEnabled, _resetShellMetrics, } from './shell-metrics.js';
 const require = createRequire(import.meta.url);
 const pkg = require('../../../package.json');
+const storage = new FSStorageProvider();
 /**
  * Approve all permission requests. CLI runs locally with user trust,
  * so no interactive confirmation is needed.
  */
-const approveAllPermissions = () => ({ kind: 'approved' });
+const approveAllPermissions = () => ({ kind: 'approve-once' });
 /** Debug logger — writes to stderr only when SQUAD_DEBUG=1. */
 function debugLog(...args) {
     if (process.env['SQUAD_DEBUG'] === '1') {
@@ -95,8 +95,8 @@ export async function runShell() {
     // contexts (pipes, tests, CI) see useful guidance rather than a TTY error.
     const cwd = process.cwd();
     const localSquad = resolveSquad(cwd);
-    const globalSquadDir = join(resolveGlobalSquadPath(), 'personal-squad');
-    const hasAnySquad = !!localSquad || existsSync(globalSquadDir);
+    const globalSquadDir = join(resolveGlobalSquadPath(), '.squad');
+    const hasAnySquad = !!localSquad || storage.existsSync(globalSquadDir);
     if (!hasAnySquad && !process.stdin.isTTY) {
         console.log('Welcome to Squad\n');
         console.log('Get started by initializing your squad:');
@@ -139,7 +139,7 @@ export async function runShell() {
         // 2. Fall back to global (personal) squad path
         const globalPath = resolveGlobalSquadPath();
         const globalSquadDir = join(globalPath, '.squad');
-        if (existsSync(globalSquadDir)) {
+        if (storage.existsSync(globalSquadDir)) {
             return globalPath;
         }
         // 3. No squad found — use cwd (triggers init mode)
@@ -147,10 +147,16 @@ export async function runShell() {
     })();
     // Session persistence — create or resume a previous session
     // Skip resume on first run (no team.md or .first-run marker present)
-    const hasTeam = existsSync(join(teamRoot, '.squad', 'team.md'));
-    const isFirstRun = existsSync(join(teamRoot, '.squad', '.first-run'));
+    // Resolve effective state dir for externalized state
+    const localSquadDir = join(teamRoot, '.squad');
+    const dirConfig = loadDirConfig(localSquadDir);
+    const stateDir = (dirConfig?.stateLocation === 'external' && dirConfig.projectKey)
+        ? resolveExternalStateDir(dirConfig.projectKey, false)
+        : localSquadDir;
+    const hasTeam = storage.existsSync(join(stateDir, 'team.md'));
+    const isFirstRun = storage.existsSync(join(stateDir, '.first-run'));
     let persistedSession = createSession();
-    const recentSession = (hasTeam && !isFirstRun) ? loadLatestSession(teamRoot) : null;
+    const recentSession = (hasTeam && !isFirstRun) ? loadLatestSession(teamRoot, stateDir) : null;
     if (recentSession) {
         persistedSession = recentSession;
         debugLog('resuming recent session', persistedSession.id);
@@ -190,7 +196,7 @@ export async function runShell() {
     (async () => {
         try {
             debugLog('eager warm-up: creating coordinator session');
-            const systemPrompt = buildCoordinatorPrompt({ teamRoot });
+            const systemPrompt = await buildCoordinatorPrompt({ teamRoot });
             coordinatorSession = await client.createSession({
                 streaming: true,
                 systemMessage: { mode: 'append', content: systemPrompt },
@@ -329,7 +335,7 @@ export async function runShell() {
             shellApi?.setAgentActivity(agentName, 'connecting...');
             // Give React a tick to render the connection hint before blocking on SDK
             await new Promise(resolve => setImmediate(resolve));
-            const charter = loadAgentCharter(agentName, teamRoot);
+            const charter = await loadAgentCharter(agentName, teamRoot);
             const systemPrompt = buildAgentPrompt(charter);
             if (!registry.get(agentName)) {
                 const roleMatch = charter.match(/^#\s+\w+\s+—\s+(.+)$/m);
@@ -538,7 +544,7 @@ export async function runShell() {
             shellApi?.setActivityHint('Connecting to SDK...');
             // Give React a tick to render the connection hint before blocking on SDK
             await new Promise(resolve => setImmediate(resolve));
-            const systemPrompt = buildCoordinatorPrompt({ teamRoot });
+            const systemPrompt = await buildCoordinatorPrompt({ teamRoot });
             coordinatorSession = await client.createSession({
                 streaming: true,
                 systemMessage: { mode: 'append', content: systemPrompt },
@@ -838,8 +844,8 @@ export async function runShell() {
         // Check for a stored init prompt (from `squad init "prompt"`)
         const initPromptFile = join(teamRoot, '.squad', '.init-prompt');
         let castPrompt = parsed.raw;
-        if (existsSync(initPromptFile)) {
-            const storedPrompt = readFileSync(initPromptFile, 'utf-8').trim();
+        if (storage.existsSync(initPromptFile)) {
+            const storedPrompt = (storage.readSync(initPromptFile) ?? '').trim();
             if (storedPrompt) {
                 debugLog('handleInitCast: using stored init prompt', storedPrompt.slice(0, 100));
                 castPrompt = storedPrompt;
@@ -856,11 +862,11 @@ export async function runShell() {
         try {
             // Check for .init-roles marker (set by `squad init --roles` or `/init --roles`)
             const initRolesMarker = join(teamRoot, '.squad', '.init-roles');
-            const useBaseRoles = existsSync(initRolesMarker);
+            const useBaseRoles = storage.existsSync(initRolesMarker);
             // Consume the marker immediately — it's been read, no need to persist
             if (useBaseRoles) {
                 try {
-                    unlinkSync(initRolesMarker);
+                    await storage.delete(initRolesMarker);
                 }
                 catch { /* ignore */ }
             }
@@ -936,9 +942,10 @@ export async function runShell() {
             activeInitSession = null;
             // P2: Cast confirmation — require user approval for freeform REPL casts
             if (!skipConfirmation) {
+                const memberNames = proposal.members.map(m => `${m.emoji} ${m.name}`).join(', ');
                 shellApi?.addMessage({
                     role: 'system',
-                    content: 'Look good? Type **y** to confirm or **n** to cancel.',
+                    content: `Confirm team: ${memberNames} (universe: ${proposal.universe})\n\nType **y** to confirm or **n** to cancel.`,
                     timestamp: new Date(),
                 });
                 pendingCastConfirmation = { proposal, parsed };
@@ -981,16 +988,38 @@ export async function runShell() {
             members: result.membersCreated.length,
             files: result.filesCreated.length,
         });
+        // Production guard: verify roster was actually populated before proceeding
+        const verifyTeamPath = join(teamRoot, '.squad', 'team.md');
+        const verifyContent = storage.readSync(verifyTeamPath) ?? '';
+        if (!hasRosterEntries(verifyContent)) {
+            debugLog('finalizeCast: roster empty after createTeam — aborting dispatch');
+            // Clean up .init-prompt to prevent auto-retry loop on next startup
+            const initPromptCleanup = join(teamRoot, '.squad', '.init-prompt');
+            if (storage.existsSync(initPromptCleanup)) {
+                try {
+                    await storage.delete(initPromptCleanup);
+                }
+                catch { /* ignore */ }
+            }
+            shellApi?.addMessage({
+                role: 'system',
+                content: '⚠ Team creation completed but roster is empty — skipping dispatch. Check .squad/team.md.',
+                timestamp: new Date(),
+            });
+            shellApi?.setActivityHint(undefined);
+            shellApi?.setProcessing(false);
+            return;
+        }
         shellApi?.addMessage({
             role: 'system',
-            content: `✅ Team hired! ${result.membersCreated.length} members created.`,
+            content: `✅ Team cast! ${result.membersCreated.length} members created.`,
             timestamp: new Date(),
         });
         // Clean up stored init prompt (it's been consumed)
         const initPromptFile = join(teamRoot, '.squad', '.init-prompt');
-        if (existsSync(initPromptFile)) {
+        if (storage.existsSync(initPromptFile)) {
             try {
-                unlinkSync(initPromptFile);
+                await storage.delete(initPromptFile);
             }
             catch { /* ignore */ }
         }
@@ -1054,7 +1083,7 @@ export async function runShell() {
         }
         // Guard: require a Squad team before processing work requests
         const teamFile = join(teamRoot, '.squad', 'team.md');
-        if (!existsSync(teamFile)) {
+        if (!storage.existsSync(teamFile)) {
             // When skipCastConfirmation is explicitly set (true or false), the message
             // was routed from an /init flow (inline or follow-up), so bypass the guard
             // and go straight to Init Mode casting even without a team.md.
@@ -1070,7 +1099,7 @@ export async function runShell() {
             return;
         }
         // Check if roster is actually populated — if not, enter Init Mode (cast a team)
-        const teamContent = readFileSync(teamFile, 'utf-8');
+        const teamContent = storage.readSync(teamFile) ?? '';
         if (!hasRosterEntries(teamContent)) {
             await handleInitCast(parsed, parsed.skipCastConfirmation);
             return;
@@ -1131,7 +1160,7 @@ export async function runShell() {
                     // Persist rate limit status so `squad doctor` can surface it.
                     try {
                         const squadDir = join(teamRoot, '.squad');
-                        writeFileSync(join(squadDir, 'rate-limit-status.json'), JSON.stringify({
+                        storage.writeSync(join(squadDir, 'rate-limit-status.json'), JSON.stringify({
                             timestamp: new Date().toISOString(),
                             retryAfter,
                             model,
@@ -1160,7 +1189,7 @@ export async function runShell() {
     function autoSave() {
         persistedSession.messages = shellMessages;
         try {
-            saveSession(teamRoot, persistedSession);
+            saveSession(teamRoot, persistedSession, stateDir);
         }
         catch (err) {
             debugLog('autoSave failed:', err);
@@ -1213,21 +1242,18 @@ export async function runShell() {
             // Bug fix #3: Clean up orphan .init-prompt if team already exists
             const initPromptPath = join(teamRoot, '.squad', '.init-prompt');
             const teamFilePath = join(teamRoot, '.squad', 'team.md');
-            if (existsSync(teamFilePath)) {
-                const tc = readFileSync(teamFilePath, 'utf-8');
-                if (hasRosterEntries(tc) && existsSync(initPromptPath)) {
+            if (storage.existsSync(teamFilePath)) {
+                const tc = storage.readSync(teamFilePath) ?? '';
+                if (hasRosterEntries(tc) && storage.existsSync(initPromptPath)) {
                     debugLog('Cleaning up orphan .init-prompt (team already exists)');
-                    try {
-                        unlinkSync(initPromptPath);
-                    }
-                    catch { /* ignore */ }
+                    void storage.delete(initPromptPath).catch(() => { });
                 }
             }
             // Bug fix #1: Auto-cast after shellApi is guaranteed to be set (no race condition)
-            if (existsSync(initPromptPath) && existsSync(teamFilePath)) {
-                const tc = readFileSync(teamFilePath, 'utf-8');
+            if (storage.existsSync(initPromptPath) && storage.existsSync(teamFilePath)) {
+                const tc = storage.readSync(teamFilePath) ?? '';
                 if (!hasRosterEntries(tc)) {
-                    const storedPrompt = readFileSync(initPromptPath, 'utf-8').trim();
+                    const storedPrompt = (storage.readSync(initPromptPath) ?? '').trim();
                     if (storedPrompt) {
                         debugLog('Auto-cast: .init-prompt found with empty roster, triggering cast');
                         // Trigger cast after Ink settles, but now shellApi is guaranteed to be set
@@ -1280,8 +1306,8 @@ export async function runShell() {
         // Use the resolved teamRoot instead of cwd so this works from subdirectories (#207)
         const squadDir = join(teamRoot, '.squad');
         const configPath = join(squadDir, 'config.json');
-        if (existsSync(configPath)) {
-            const raw = readFileSync(configPath, 'utf8');
+        if (storage.existsSync(configPath)) {
+            const raw = storage.readSync(configPath) ?? '';
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object' && parsed.consult === true) {
                 const nc = process.env['NO_COLOR'] != null && process.env['NO_COLOR'] !== '';

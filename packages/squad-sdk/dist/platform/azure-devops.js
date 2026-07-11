@@ -3,12 +3,14 @@
  *
  * @module platform/azure-devops
  */
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+const IS_WINDOWS = process.platform === 'win32';
 const EXEC_OPTS = { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] };
+const AZ_OPTS = { ...EXEC_OPTS, shell: IS_WINDOWS };
 /** Check whether the az CLI with devops extension is available */
 function assertAzCliAvailable() {
     try {
-        execSync('az devops -h', EXEC_OPTS);
+        execFileSync('az', ['devops', '-h'], AZ_OPTS);
     }
     catch {
         throw new Error('Azure DevOps CLI not found. Install it with:\n' +
@@ -50,7 +52,7 @@ export function getAvailableWorkItemTypes(org, project) {
             '--org', orgUrl,
             '--project', project,
             '--output', 'json',
-        ], { ...EXEC_OPTS, timeout: 3_000 }).trim();
+        ], { ...AZ_OPTS, timeout: 3_000 }).trim();
         const types = parseJson(raw);
         return types.map((t) => ({
             name: t.name ?? '',
@@ -115,12 +117,25 @@ export class AzureDevOpsAdapter {
         return ['--org', this.wiOrgUrl, '--project', this.wiProject];
     }
     az(args) {
-        return execFileSync('az', args, EXEC_OPTS).trim();
+        // On Windows, shell:true joins args with spaces without quoting — quote any arg containing whitespace.
+        const safeArgs = IS_WINDOWS
+            ? args.map((a) => (/\s/.test(a) ? `"${a}"` : a))
+            : args;
+        return execFileSync('az', safeArgs, AZ_OPTS).trim();
     }
     async listWorkItems(options) {
         const conditions = [];
         if (options.state) {
-            conditions.push(`[System.State] = '${escapeWiql(options.state)}'`);
+            // Map GitHub-style states to ADO WIQL equivalents
+            if (options.state === 'open') {
+                conditions.push(`[System.State] NOT IN ('Closed','Resolved','Removed','Done')`);
+            }
+            else if (options.state === 'closed') {
+                conditions.push(`[System.State] IN ('Closed','Resolved','Done')`);
+            }
+            else {
+                conditions.push(`[System.State] = '${escapeWiql(options.state)}'`);
+            }
         }
         if (options.tags?.length) {
             for (const tag of options.tags) {
@@ -134,7 +149,8 @@ export class AzureDevOpsAdapter {
         const output = this.az([
             'boards', 'query', '--wiql', wiql, ...this.workItemArgs, '--output', 'json',
         ]);
-        const items = parseJson(output);
+        // az boards query returns empty stdout (not "[]") when no items match
+        const items = parseJson(output || '[]');
         // Fetch full details for each work item (limited by top)
         const results = [];
         for (const item of items.slice(0, top)) {
@@ -310,6 +326,33 @@ export class AzureDevOpsAdapter {
             'repos', 'pr', 'update', '--id', String(id),
             '--status', 'completed', ...this.defaultArgs, '--output', 'json',
         ]);
+    }
+    async ensureAuth(preferredOrg) {
+        try {
+            let targetOrg = preferredOrg || '';
+            if (!targetOrg) {
+                // Auto-detect from remote URL
+                const remoteUrl = execFileSync('git', ['remote', 'get-url', 'origin'], EXEC_OPTS).trim();
+                const adoMatch = remoteUrl.match(/dev\.azure\.com\/([^/]+)\//);
+                const vstsMatch = remoteUrl.match(/([^/]+)\.visualstudio\.com\//);
+                if (adoMatch?.[1])
+                    targetOrg = adoMatch[1];
+                else if (vstsMatch?.[1])
+                    targetOrg = vstsMatch[1];
+            }
+            if (!targetOrg)
+                return;
+            try {
+                const orgUrl = `https://dev.azure.com/${targetOrg}`;
+                execFileSync('az', ['devops', 'configure', '--defaults', `organization=${orgUrl}`], AZ_OPTS);
+            }
+            catch {
+                // az CLI might not be installed — non-fatal
+            }
+        }
+        catch {
+            // Non-fatal
+        }
     }
     async createBranch(name, fromBranch) {
         const base = fromBranch ?? 'main';

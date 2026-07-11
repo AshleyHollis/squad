@@ -26,6 +26,7 @@ export * from './core/migrations.js';
 export * from './core/email-scrub.js';
 export * from './core/migrate-directory.js';
 export * from './core/init.js';
+export * from './core/client-scaffolding.js';
 export * from './core/project-type.js';
 export {
   getPackageVersion,

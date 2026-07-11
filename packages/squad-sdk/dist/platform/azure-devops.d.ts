@@ -105,6 +105,7 @@ export declare class AzureDevOpsAdapter implements PlatformAdapter {
         description?: string;
     }): Promise<PullRequest>;
     mergePullRequest(id: number): Promise<void>;
+    ensureAuth(preferredOrg?: string): Promise<void>;
     createBranch(name: string, fromBranch?: string): Promise<void>;
 }
 //# sourceMappingURL=azure-devops.d.ts.map

@@ -1,5 +1,5 @@
 /**
- * Aspire command — Launch .NET Aspire dashboard for Squad observability
+ * Aspire command — Launch Aspire dashboard for Squad observability
  * (Issue #265)
  *
  * Starts the Aspire dashboard and configures OTLP export so Squad

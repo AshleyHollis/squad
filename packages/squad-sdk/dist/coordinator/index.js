@@ -11,6 +11,8 @@ export { SquadCoordinator, } from './coordinator.js';
 export { DirectResponseHandler, } from './direct-response.js';
 // --- M1-10 Fan-Out ---
 export { spawnParallel, aggregateSessionEvents, } from './fan-out.js';
+// --- Issue #1377 Spawn Backend ---
+export { detectSpawnBackend, detectSpawnPlatform, truncateSessionName, buildSessionName, TaskSpawnBackend, SessionSpawnBackend, } from './spawn-backend.js';
 // --- M3-4 Response Tiers ---
 export { selectResponseTier, getTier, } from './response-tiers.js';
 import { trace, SpanStatusCode } from '../runtime/otel-api.js';

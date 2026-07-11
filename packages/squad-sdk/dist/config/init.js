@@ -7,30 +7,74 @@
  *
  * @module config/init
  */
-import { mkdir, writeFile, appendFile, unlink } from 'fs/promises';
-import { join, dirname } from 'path';
+import { join, dirname, relative as pathRelative, resolve as pathResolve } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, cpSync, statSync, mkdirSync, readFileSync, readdirSync } from 'fs';
+import { FSStorageProvider } from '../storage/index.js';
 import { execFileSync } from 'node:child_process';
 import { MODELS } from '../runtime/constants.js';
 import { getRoleById } from '../roles/index.js';
+import { ensureMemoryGovernanceDefaults } from '../memory/index.js';
+import { addSquadStateGitignoreBlock, removeSquadStateGitignoreBlock } from './gitignore-state.js';
+// ============================================================================
+// Manifest-Curated Skills (must stay in sync with TEMPLATE_MANIFEST in CLI)
+// ============================================================================
+/**
+ * The curated built-in skills shipped on init.
+ * Only these skills are installed — not the full templates/skills/ directory.
+ *
+ * Drift policy: every entry MUST have a corresponding directory under
+ * packages/squad-sdk/templates/skills/. The install loop (below) throws on
+ * missing source dirs instead of silently skipping — see bradygaster/squad#1289
+ * for the prior silent-skip bug that shipped two missing skills in v0.10.0.
+ */
+export const MANIFEST_SKILL_NAMES = [
+    'squad-conventions',
+    'error-recovery',
+    'secret-handling',
+    'git-workflow',
+    'session-recovery',
+    'reviewer-protocol',
+    'test-discipline',
+    'agent-collaboration',
+    'squad',
+    'squad-version-check',
+    'squad-help',
+    'cross-squad-communication',
+    'tiered-memory',
+    'iterative-retrieval',
+    'reflect',
+    'cross-squad',
+    'coordinator-source-of-truth',
+    'coordinator-response-mode',
+    'coordinator-init-mode',
+    'squad-prd',
+    'squad-feature',
+    'plain-language-interview',
+    'architecture-design',
+    'feature-design',
+    'feature-state-tracking',
+    'roadmap-planning',
+    'task-decomposition-format',
+    'task-workflow-selection',
+    'worktree-lifecycle',
+];
 // ============================================================================
 // Template Resolution
 // ============================================================================
 /**
  * Get the SDK templates directory path.
  */
-export function getSDKTemplatesDir() {
+export function getSDKTemplatesDir(storage = new FSStorageProvider()) {
     // Use fileURLToPath for cross-platform compatibility (handles Windows drive letters, URL encoding)
     const currentDir = dirname(fileURLToPath(import.meta.url));
     // Try relative to this file (in dist/)
     const distPath = join(currentDir, '../../templates');
-    if (existsSync(distPath)) {
+    if (storage.existsSync(distPath)) {
         return distPath;
     }
     // Try relative to package root (for dev)
     const pkgPath = join(currentDir, '../../../templates');
-    if (existsSync(pkgPath)) {
+    if (storage.existsSync(pkgPath)) {
         return pkgPath;
     }
     return null;
@@ -38,18 +82,18 @@ export function getSDKTemplatesDir() {
 /**
  * Copy a directory recursively.
  */
-function copyRecursiveSync(src, dest) {
-    if (!existsSync(dest)) {
-        mkdirSync(dest, { recursive: true });
+function copyRecursiveSync(src, dest, storage = new FSStorageProvider()) {
+    if (!storage.existsSync(dest)) {
+        storage.mkdirSync(dest, { recursive: true });
     }
-    for (const entry of statSync(src).isDirectory() ? readdirSync(src) : []) {
+    for (const entry of storage.isDirectorySync(src) ? storage.listSync(src) : []) {
         const srcPath = join(src, entry);
         const destPath = join(dest, entry);
-        if (statSync(srcPath).isDirectory()) {
-            copyRecursiveSync(srcPath, destPath);
+        if (storage.isDirectorySync(srcPath)) {
+            copyRecursiveSync(srcPath, destPath, storage);
         }
         else {
-            cpSync(srcPath, destPath);
+            storage.copySync(srcPath, destPath);
         }
     }
 }
@@ -79,6 +123,14 @@ const AGENT_TEMPLATES = {
     'ralph': {
         displayName: 'Ralph',
         description: 'Persistent memory agent that maintains context across sessions.'
+    },
+    'Rai': {
+        displayName: 'Rai',
+        description: 'Responsible AI reviewer ensuring content safety, bias detection, and ethical standards.'
+    },
+    'fact-checker': {
+        displayName: 'Fact Checker',
+        description: 'Devil\'s advocate and verification agent — validates claims, detects hallucinations, and runs counter-hypotheses.'
     }
 };
 // ============================================================================
@@ -103,7 +155,7 @@ function generateTypeScriptConfig(options) {
  */
 const config: SquadConfig = {
   version: '1.0.0',
-  
+
   models: {
     defaultModel: '${MODELS.DEFAULT}',
     defaultTier: 'standard',
@@ -120,7 +172,7 @@ const config: SquadConfig = {
       maxRetriesBeforeNuclear: ${MODELS.NUCLEAR_MAX_RETRIES}
     }
   },
-  
+
   routing: {
     rules: [
       {
@@ -150,7 +202,7 @@ const config: SquadConfig = {
       allowRecursiveSpawn: false
     }
   },
-  
+
   casting: {
     allowlistUniverses: [
       'The Usual Suspects',
@@ -161,7 +213,7 @@ const config: SquadConfig = {
     overflowStrategy: 'generic',
     universeCapacity: {}
   },
-  
+
   platforms: {
     vscode: {
       disableModelSelection: false,
@@ -438,6 +490,80 @@ function stampVersionInContent(content, version) {
     content = content.replace(/`Squad v\{version\}`/g, `\`Squad v${version}\``);
     return content;
 }
+function buildMcpServerSpecs(isGitHub, cliVersion) {
+    // Pin the squad-cli package to the currently-installed CLI version so that
+    // `npx -y @bradygaster/squad-cli state-mcp` does NOT silently resolve to the
+    // npm `latest` dist-tag (which may predate the `state-mcp` command and thus
+    // expose zero tools to Copilot — see MCP-BRIDGE-BROKEN root cause).
+    const pkgSpec = cliVersion && cliVersion !== '0.0.0'
+        ? `@bradygaster/squad-cli@${cliVersion}`
+        : '@bradygaster/squad-cli';
+    const servers = [
+        {
+            name: 'squad_state',
+            command: 'npx',
+            args: ['-y', pkgSpec, 'state-mcp'],
+        },
+    ];
+    servers.push(isGitHub
+        ? {
+            name: 'EXAMPLE-github',
+            command: 'npx',
+            args: ['-y', '@anthropic/github-mcp-server'],
+            env: { GITHUB_TOKEN: '${GITHUB_TOKEN}' },
+        }
+        : {
+            name: 'EXAMPLE-azure-devops',
+            command: 'npx',
+            args: ['-y', '@azure/devops-mcp-server'],
+            env: {
+                AZURE_DEVOPS_ORG: '${AZURE_DEVOPS_ORG}',
+                AZURE_DEVOPS_PAT: '${AZURE_DEVOPS_PAT}',
+            },
+        });
+    return servers;
+}
+function buildMcpConfigJson(servers) {
+    return {
+        mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, server])),
+    };
+}
+function yamlSingleQuoted(value) {
+    return `'${value.replace(/'/g, "''")}'`;
+}
+function yamlEnvValue(value) {
+    if (/^\$\{[A-Z0-9_]+\}$/.test(value)) {
+        return value;
+    }
+    return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+function buildMcpFrontmatterBlock(servers) {
+    const lines = ['mcp-servers:'];
+    for (const server of servers) {
+        lines.push(`  ${server.name}:`);
+        lines.push('    type: local');
+        lines.push(`    command: ${server.command}`);
+        lines.push(`    args: [${server.args.map(yamlSingleQuoted).join(', ')}]`);
+        lines.push('    tools: ["*"]');
+        if (server.env && Object.keys(server.env).length > 0) {
+            lines.push('    env:');
+            for (const [key, value] of Object.entries(server.env)) {
+                lines.push(`      ${key}: ${yamlEnvValue(value)}`);
+            }
+        }
+    }
+    return lines.join('\n');
+}
+function injectMcpFrontmatter(content, servers) {
+    const closingStart = content.indexOf('\n---', 4);
+    if (!content.startsWith('---') || closingStart === -1) {
+        return content;
+    }
+    return content.slice(0, closingStart)
+        + '\n'
+        + buildMcpFrontmatterBlock(servers)
+        + content.slice(closingStart);
+}
 /**
  * Initialize a new Squad project.
  *
@@ -467,10 +593,13 @@ const FRAMEWORK_WORKFLOWS = [
     'squad-triage.yml',
     'sync-squad-labels.yml',
 ];
-export async function initSquad(options) {
-    const { teamRoot, projectName, projectDescription, agents, configFormat = 'typescript', userName, skipExisting = true, includeWorkflows = true, includeTemplates = true, includeMcpConfig = true, projectType = 'unknown', version = '0.0.0', } = options;
+export async function initSquad(options, storage = new FSStorageProvider()) {
+    const { teamRoot, projectName, projectDescription, agents, configFormat = 'typescript', userName, skipExisting = true, includeWorkflows = true, includeTemplates = true, includeMcpConfig = true, mcpConfigMode = includeMcpConfig ? 'copilot-file' : 'none', projectType = 'unknown', version = '0.0.0', } = options;
+    const clients = options.clients ?? ['copilot'];
+    const includeCopilotClient = clients.includes('copilot');
     const createdFiles = [];
     const skippedFiles = [];
+    const warnings = [];
     const agentDirs = [];
     // Validate inputs
     if (!teamRoot) {
@@ -486,35 +615,29 @@ export async function initSquad(options) {
     const templatesDir = getSDKTemplatesDir();
     // Helper to convert absolute path to relative
     const toRelativePath = (absolutePath) => {
-        // Use path separator-agnostic approach
-        if (absolutePath.startsWith(teamRoot)) {
-            const relative = absolutePath.slice(teamRoot.length);
-            // Remove leading separator if present
-            return relative.startsWith('/') || relative.startsWith('\\')
-                ? relative.slice(1)
-                : relative;
-        }
-        return absolutePath;
+        // Use path.relative for correct cross-root handling (monorepo: agentFileRoot != teamRoot)
+        const rel = pathRelative(teamRoot, absolutePath);
+        // path.relative returns '' for same path, use '.' instead
+        return rel || '.';
     };
     // Helper to write file (respects skipExisting)
     const writeIfNotExists = async (filePath, content) => {
-        if (existsSync(filePath) && skipExisting) {
+        if (storage.existsSync(filePath) && skipExisting) {
             skippedFiles.push(toRelativePath(filePath));
             return false;
         }
-        await mkdir(dirname(filePath), { recursive: true });
-        await writeFile(filePath, content, 'utf-8');
+        await storage.write(filePath, content);
         createdFiles.push(toRelativePath(filePath));
         return true;
     };
     // Helper to copy file (respects skipExisting)
     const copyIfNotExists = async (src, dest) => {
-        if (existsSync(dest) && skipExisting) {
+        if (storage.existsSync(dest) && skipExisting) {
             skippedFiles.push(toRelativePath(dest));
             return false;
         }
-        await mkdir(dirname(dest), { recursive: true });
-        cpSync(src, dest);
+        await storage.mkdir(dirname(dest), { recursive: true });
+        storage.copySync(src, dest);
         createdFiles.push(toRelativePath(dest));
         return true;
     };
@@ -527,16 +650,22 @@ export async function initSquad(options) {
         join(squadDir, 'casting'),
         join(squadDir, 'decisions'),
         join(squadDir, 'decisions', 'inbox'),
-        join(teamRoot, '.copilot', 'skills'),
+        join(squadDir, 'memory'),
+        ...(includeCopilotClient ? [join(teamRoot, '.github', 'skills')] : []),
         join(squadDir, 'plugins'),
         join(squadDir, 'identity'),
         join(squadDir, 'orchestration-log'),
         join(squadDir, 'log'),
+        join(squadDir, 'rai'),
+        join(squadDir, '.scratch'),
     ];
     for (const dir of directories) {
-        if (!existsSync(dir)) {
-            await mkdir(dir, { recursive: true });
+        if (!storage.existsSync(dir)) {
+            await storage.mkdir(dir, { recursive: true });
         }
+    }
+    for (const created of await ensureMemoryGovernanceDefaults(storage, teamRoot)) {
+        createdFiles.push(created);
     }
     // -------------------------------------------------------------------------
     // Scaffold .squad/casting/ files (policy, registry, history)
@@ -549,14 +678,14 @@ export async function initSquad(options) {
     ];
     for (const cf of castingFiles) {
         const dest = join(castingDir, cf.name);
-        if (!existsSync(dest)) {
+        if (!storage.existsSync(dest)) {
             // Try to copy from SDK templates first, fall back to inline defaults
             const templateSrc = templatesDir ? join(templatesDir, cf.templateName) : null;
-            if (templateSrc && existsSync(templateSrc)) {
-                cpSync(templateSrc, dest);
+            if (templateSrc && storage.existsSync(templateSrc)) {
+                storage.copySync(templateSrc, dest);
             }
             else {
-                await writeFile(dest, cf.fallback, 'utf-8');
+                await storage.write(dest, cf.fallback);
             }
             createdFiles.push(toRelativePath(dest));
         }
@@ -565,10 +694,136 @@ export async function initSquad(options) {
         }
     }
     // -------------------------------------------------------------------------
+    // Seed .squad/rai/ files (policy and audit trail)
+    // -------------------------------------------------------------------------
+    const raiDir = join(squadDir, 'rai');
+    const raiPolicyPath = join(raiDir, 'policy.md');
+    if (!storage.existsSync(raiPolicyPath)) {
+        const templateSrc = templatesDir ? join(templatesDir, 'rai-policy.md') : null;
+        if (templateSrc && storage.existsSync(templateSrc)) {
+            storage.copySync(templateSrc, raiPolicyPath);
+        }
+        else {
+            const raiPolicyFallback = `# RAI Policy
+
+> Responsible AI policy for this project. Rai enforces these standards.
+
+## Critical Violations (Always Blocked)
+
+- Hardcoded credentials, API keys, tokens, passwords
+- SQL injection, command injection, path traversal
+- Harmful content (hate speech, violence, self-harm)
+- Deceptive content (ungrounded claims, hallucinated citations)
+- Instructions that bypass AI safety guidelines
+
+## Advisory Concerns (Flagged, Not Blocked)
+
+- PII in logs or responses
+- Bias indicators in algorithms
+- Exclusionary language
+- Missing rate limiting on user-facing endpoints
+- Insufficient input validation
+
+## Terminology Standards
+
+| Avoid | Prefer |
+|-------|--------|
+| whitelist/blacklist | allowlist/blocklist |
+| master/slave | primary/replica |
+| sanity check | validation, smoke test |
+| dummy value | placeholder, sample |
+
+## Opt-Out Model
+
+- Cannot disable critical checks (credentials, harmful content, injection)
+- Can disable advisory checks with justification logged to audit trail
+- Temporary opt-down supported (auto re-enables after 30 days)
+`;
+            await storage.write(raiPolicyPath, raiPolicyFallback);
+        }
+        createdFiles.push(toRelativePath(raiPolicyPath));
+    }
+    else {
+        skippedFiles.push(toRelativePath(raiPolicyPath));
+    }
+    const raiAuditTrailPath = join(raiDir, 'audit-trail.md');
+    if (!storage.existsSync(raiAuditTrailPath)) {
+        await storage.write(raiAuditTrailPath, '# RAI Audit Trail\n\n> Append-only evidence log. Entries are redacted — never contains raw secrets or harmful content.\n\n<!-- Rai appends findings below -->\n');
+        createdFiles.push(toRelativePath(raiAuditTrailPath));
+    }
+    else {
+        skippedFiles.push(toRelativePath(raiAuditTrailPath));
+    }
+    // -------------------------------------------------------------------------
+    // Seed .squad/fact-checker/ files (policy and audit trail)
+    //
+    // Mirrors the Rai pattern above. Fact Checker is an always-on built-in
+    // (per bradygaster/squad#789 + #1254 — single agent, dual operating mode:
+    // Verification + Devil's Advocate) and gets its own state dir so its
+    // policy + audit trail are first-class artifacts the coordinator can
+    // reference, not embedded inside the agent's charter file.
+    //
+    // See bradygaster/squad#1299 for the design rationale.
+    // -------------------------------------------------------------------------
+    const factCheckerDir = join(squadDir, 'fact-checker');
+    const factCheckerPolicyPath = join(factCheckerDir, 'policy.md');
+    if (!storage.existsSync(factCheckerPolicyPath)) {
+        const templateSrc = templatesDir ? join(templatesDir, 'fact-checker-policy.md') : null;
+        if (templateSrc && storage.existsSync(templateSrc)) {
+            storage.copySync(templateSrc, factCheckerPolicyPath);
+        }
+        else {
+            // Minimal fallback if the template was stripped from the install (e.g.,
+            // pre-1299 squad-sdk). The full template at
+            // .squad-templates/fact-checker-policy.md is the canonical source.
+            const factCheckerPolicyFallback = `# Fact Checker Policy
+
+> Verification & devil's-advocate methodology for this project.
+
+## Verification Mode
+
+Check claims about URLs, package names, API endpoints, file paths, function signatures, quoted text, and cross-references to team decisions. Issue one of:
+
+- ✅ Verified — confirmed via source
+- ⚠️ Unverified — plausible but could not confirm (flag, do not block)
+- ❌ Contradicted — evidence contradicts the claim (**blocking** at Pre-Ship)
+- 🔍 Needs Investigation — beyond current scope
+
+## Devil's Advocate Mode
+
+Produce briefs that include: steelman of the opposition, load-bearing assumptions, pre-mortem in 30 days, alternative approach, risk acceptance.
+
+## Hard Rules
+
+- Never cite a URL/package/API without verifying it exists
+- Never invent measurement data or "production results"
+- Never fabricate a counter-hypothesis
+- Never block on opinion — only on ❌ Contradicted findings
+
+## Audit Trail
+
+All findings logged to \`.squad/fact-checker/audit-trail.md\` (append-only, succinct — verdict + citation, never raw source).
+`;
+            await storage.write(factCheckerPolicyPath, factCheckerPolicyFallback);
+        }
+        createdFiles.push(toRelativePath(factCheckerPolicyPath));
+    }
+    else {
+        skippedFiles.push(toRelativePath(factCheckerPolicyPath));
+    }
+    const factCheckerAuditTrailPath = join(factCheckerDir, 'audit-trail.md');
+    if (!storage.existsSync(factCheckerAuditTrailPath)) {
+        await storage.write(factCheckerAuditTrailPath, '# Fact Checker Audit Trail\n\n> Append-only evidence log. Entries are succinct — verdict + citation, never raw source material.\n\n<!-- Fact Checker appends findings below -->\n');
+        createdFiles.push(toRelativePath(factCheckerAuditTrailPath));
+    }
+    else {
+        skippedFiles.push(toRelativePath(factCheckerAuditTrailPath));
+    }
+    // -------------------------------------------------------------------------
     // Create .squad/config.json for squad settings
     // -------------------------------------------------------------------------
     const squadConfigPath = join(squadDir, 'config.json');
-    if (!existsSync(squadConfigPath)) {
+    if (!storage.existsSync(squadConfigPath)) {
         // Detect platform from git remote for config
         let detectedPlatform;
         try {
@@ -631,7 +886,10 @@ export async function initSquad(options) {
         if (options.extractionDisabled) {
             squadConfig.extractionDisabled = true;
         }
-        await writeFile(squadConfigPath, JSON.stringify(squadConfig, null, 2), 'utf-8');
+        if (mcpConfigMode === 'agent-frontmatter') {
+            squadConfig.mcpConfigMode = mcpConfigMode;
+        }
+        await storage.write(squadConfigPath, JSON.stringify(squadConfig, null, 2));
         createdFiles.push(toRelativePath(squadConfigPath));
     }
     // -------------------------------------------------------------------------
@@ -659,56 +917,58 @@ export async function initSquad(options) {
     const agentsDir = join(squadDir, 'agents');
     for (const agent of agents) {
         const agentDir = join(agentsDir, agent.name);
-        await mkdir(agentDir, { recursive: true });
         agentDirs.push(agentDir);
         // Create charter.md
+        //
+        // Built-in always-on agents (Rai, fact-checker) ship with rich
+        // charter templates at `templates/{role}-charter.md`. If a template
+        // exists for this agent's role, use that instead of the generic
+        // role-based stub — this gives the agent its full operating manual
+        // (verdict protocol, audit-trail rules, dual-mode declarations) from
+        // day one of `squad init`, matching the behavior of `squad upgrade`'s
+        // `ensureBuiltinAgents` path. See bradygaster/squad#1299.
         const charterPath = join(agentDir, 'charter.md');
-        const charterContent = generateCharter(agent, projectName, projectDescription);
+        let charterContent = null;
+        if (templatesDir) {
+            // Lookup priority: exact role / name first, then their lowercase
+            // variants. This is needed because rich-charter files in `templates/`
+            // are stored lowercase-hyphenated (`rai-charter.md`,
+            // `fact-checker-charter.md`) while agent specs may use mixed case
+            // (e.g. role/name = "Rai"). On case-sensitive filesystems (Linux CI)
+            // the mixed-case lookup misses without the toLowerCase() fallback,
+            // and the agent silently falls back to the 478-byte generic stub —
+            // exactly the regression #1299 was fixing. Each candidate is only
+            // added if non-empty to avoid `-charter.md` lookups from blank names.
+            const seen = new Set();
+            const candidates = [];
+            for (const key of [agent.role, agent.name, agent.role?.toLowerCase(), agent.name?.toLowerCase()]) {
+                if (!key)
+                    continue;
+                const filename = `${key}-charter.md`;
+                if (seen.has(filename))
+                    continue;
+                seen.add(filename);
+                candidates.push(join(templatesDir, filename));
+                candidates.push(join(templatesDir, 'agents', key, 'charter.md'));
+            }
+            for (const candidate of candidates) {
+                if (storage.existsSync(candidate)) {
+                    charterContent = storage.readSync(candidate) ?? null;
+                    if (charterContent)
+                        break;
+                }
+            }
+        }
+        if (charterContent === null) {
+            // Fall back to the generic role-based charter for user-defined agents
+            // that don't have a rich template (everyone except Rai + fact-checker).
+            charterContent = generateCharter(agent, projectName, projectDescription);
+        }
         await writeIfNotExists(charterPath, charterContent);
         // Create history.md
         const historyPath = join(agentDir, 'history.md');
         const historyContent = generateInitialHistory(agent, projectName, projectDescription, userName);
         await writeIfNotExists(historyPath, historyContent);
-    }
-    // -------------------------------------------------------------------------
-    // Materialize system sub-agent charters from templates
-    // -------------------------------------------------------------------------
-    // Some agents are installed as fully-authored charter templates rather than
-    // generated by `generateCharter()`. These are typically system agents whose
-    // charters are tightly coupled to coordinator behavior (e.g., the Spec
-    // family — spec-constitution, spec-prd, spec-feature, spec-index — required
-    // by Phase Routing in squad.agent.md.template).
-    //
-    // For each `templates/agents/{name}/charter.md` shipped in the SDK's
-    // templates directory, copy it to `.squad/agents/{name}/charter.md` if the
-    // live charter doesn't already exist. writeIfNotExists semantics — never
-    // overwrite user-customized charters at init time.
-    if (templatesDir) {
-        const templatesAgentsDir = join(templatesDir, 'agents');
-        if (existsSync(templatesAgentsDir)) {
-            const templateAgentNames = readdirSync(templatesAgentsDir, { withFileTypes: true })
-                .filter(ent => ent.isDirectory())
-                .map(ent => ent.name);
-            for (const agentName of templateAgentNames) {
-                const templateCharterPath = join(templatesAgentsDir, agentName, 'charter.md');
-                if (!existsSync(templateCharterPath))
-                    continue;
-                const liveAgentDir = join(agentsDir, agentName);
-                const liveCharterPath = join(liveAgentDir, 'charter.md');
-                // Skip if this agent was already created in the loop above
-                // (writeIfNotExists semantics — don't overwrite generated charters or user customizations)
-                if (existsSync(liveCharterPath))
-                    continue;
-                await mkdir(liveAgentDir, { recursive: true });
-                const charterContent = readFileSync(templateCharterPath, 'utf-8');
-                await writeIfNotExists(liveCharterPath, charterContent);
-                agentDirs.push(liveAgentDir);
-                // Initialize history.md for the system agent (writeIfNotExists)
-                const historyPath = join(liveAgentDir, 'history.md');
-                const historyContent = generateInitialHistory({ name: agentName, role: agentName, displayName: agentName }, projectName, projectDescription, userName);
-                await writeIfNotExists(historyPath, historyContent);
-            }
-        }
     }
     // -------------------------------------------------------------------------
     // Create identity files (now.md, wisdom.md)
@@ -744,7 +1004,7 @@ Reusable patterns and heuristics learned through work. NOT transcripts — each 
     // Create ceremonies.md
     // -------------------------------------------------------------------------
     const ceremoniesDest = join(squadDir, 'ceremonies.md');
-    if (templatesDir && existsSync(join(templatesDir, 'ceremonies.md'))) {
+    if (templatesDir && storage.existsSync(join(templatesDir, 'ceremonies.md'))) {
         await copyIfNotExists(join(templatesDir, 'ceremonies.md'), ceremoniesDest);
     }
     // -------------------------------------------------------------------------
@@ -793,7 +1053,7 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     // Create routing.md
     // -------------------------------------------------------------------------
     const routingPath = join(squadDir, 'routing.md');
-    if (templatesDir && existsSync(join(templatesDir, 'routing.md'))) {
+    if (templatesDir && storage.existsSync(join(templatesDir, 'routing.md'))) {
         await copyIfNotExists(join(templatesDir, 'routing.md'), routingPath);
     }
     else {
@@ -813,18 +1073,60 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     }
     // -------------------------------------------------------------------------
     // Copy starter skills
+    //
+    // Skills live at `.github/skills/{name}/SKILL.md` — Copilot CLI's canonical
+    // custom-skills location (used by Copilot's own /skills loader and
+    // referenced by the CLI's built-in agent prompts at sdk/index.js:2246,
+    // 2252, 2595). Earlier versions of Squad installed to `.copilot/skills/`;
+    // `squad upgrade` migrates any leftover manifest skills to the new
+    // location (see upgrade.ts).
+    //
+    // bradygaster/squad#1126 (canonical issue; PR #1304) — adopt the canonical
+    // .github/skills/ path.
     // -------------------------------------------------------------------------
-    const skillsDir = join(teamRoot, '.copilot', 'skills');
-    if (templatesDir && existsSync(join(templatesDir, 'skills'))) {
+    const skillsDir = join(teamRoot, '.github', 'skills');
+    if (includeCopilotClient && templatesDir && storage.existsSync(join(templatesDir, 'skills'))) {
         const skillsSrc = join(templatesDir, 'skills');
-        const existingSkills = existsSync(skillsDir) ? readdirSync(skillsDir) : [];
+        const existingSkills = storage.existsSync(skillsDir) ? storage.listSync(skillsDir) : [];
         if (existingSkills.length === 0) {
-            cpSync(skillsSrc, skillsDir, { recursive: true });
-            createdFiles.push('.copilot/skills');
+            // Pre-check drift BEFORE writing any skill file so a manifest/template
+            // mismatch fails atomically with no partial install left on disk. The
+            // earlier shape ran the copy loop first and threw at the end — users
+            // saw 8 of 10 skills appear, then an error, with no clean rollback.
+            const missing = [];
+            for (const skillName of MANIFEST_SKILL_NAMES) {
+                if (!storage.existsSync(join(skillsSrc, skillName))) {
+                    missing.push(skillName);
+                }
+            }
+            if (missing.length > 0) {
+                // Manifest/templates drift — fail loudly so v0.10.0-style silent-skip
+                // regressions (#1289) cannot reach users. End-users see this when an
+                // installed @bradygaster/squad-sdk ships with its templates dir
+                // missing skills the SDK code knows about — almost always a packaging
+                // bug. The fix is to upgrade to a non-broken SDK version
+                // (`squad upgrade`); the dev-facing sync-skill-templates.mjs script
+                // is referenced only as the contributor-side root cause.
+                throw new Error(`Skill template drift in installed @bradygaster/squad-sdk: ` +
+                    `MANIFEST_SKILL_NAMES references ${missing.length} skill(s) ` +
+                    `missing from the SDK templates dir (${skillsSrc}): ${missing.join(', ')}. ` +
+                    `This is a packaging bug — try \`squad upgrade\` or reinstall the SDK; ` +
+                    `if it persists, please report it at https://github.com/bradygaster/squad/issues. ` +
+                    `(Contributors: re-run \`node scripts/sync-skill-templates.mjs\` from the repo root before packaging.)`);
+            }
+            storage.mkdirSync(skillsDir, { recursive: true });
+            for (const skillName of MANIFEST_SKILL_NAMES) {
+                const srcSkill = join(skillsSrc, skillName);
+                copyRecursiveSync(srcSkill, join(skillsDir, skillName), storage);
+            }
+            createdFiles.push('.github/skills');
         }
     }
     // -------------------------------------------------------------------------
     // Create .gitattributes for merge drivers
+    // Append-only mutable state files use union merge to handle concurrent appends.
+    // Note: .squad/casting/* files are identity (not mutable) so they don't need
+    // union merge and are NOT listed here.
     // -------------------------------------------------------------------------
     const gitattributesPath = join(teamRoot, '.gitattributes');
     const unionRules = [
@@ -832,23 +1134,29 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
         '.squad/agents/*/history.md merge=union',
         '.squad/log/** merge=union',
         '.squad/orchestration-log/** merge=union',
+        '.squad/rai/audit-trail.md merge=union',
+        '.squad/fact-checker/audit-trail.md merge=union',
     ];
     let existingAttrs = '';
-    if (existsSync(gitattributesPath)) {
-        existingAttrs = readFileSync(gitattributesPath, 'utf-8');
+    if (storage.existsSync(gitattributesPath)) {
+        existingAttrs = storage.readSync(gitattributesPath) ?? '';
     }
     const missingRules = unionRules.filter(rule => !existingAttrs.includes(rule));
     if (missingRules.length > 0) {
         const block = (existingAttrs && !existingAttrs.endsWith('\n') ? '\n' : '')
             + '# Squad: union merge for append-only team state files\n'
             + missingRules.join('\n') + '\n';
-        await appendFile(gitattributesPath, block);
+        await storage.append(gitattributesPath, block);
         createdFiles.push(toRelativePath(gitattributesPath));
     }
     // -------------------------------------------------------------------------
     // Create .gitignore entries for runtime state (logs, inbox, sessions)
     // These paths are written during normal squad operation but should not be
     // committed to version control (they are runtime state).
+    //
+    // Note: .squad/casting/* is AUTHORITATIVE IDENTITY (team-defined agent
+    // universe, persistent name registry, history). It belongs on 'main', not
+    // on the squad-state orphan branch. Do NOT add casting/* to ignoreEntries.
     // -------------------------------------------------------------------------
     const gitignorePath = join(teamRoot, '.gitignore');
     const ignoreEntries = [
@@ -856,51 +1164,35 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
         '.squad/log/',
         '.squad/decisions/inbox/',
         '.squad/sessions/',
+        '.squad/.scratch/',
+        '.squad/.cache/',
     ];
     let existingIgnore = '';
-    if (existsSync(gitignorePath)) {
-        existingIgnore = readFileSync(gitignorePath, 'utf-8');
+    if (storage.existsSync(gitignorePath)) {
+        existingIgnore = storage.readSync(gitignorePath) ?? '';
     }
     const missingIgnore = ignoreEntries.filter(entry => !existingIgnore.includes(entry));
     if (missingIgnore.length > 0) {
         const block = (existingIgnore && !existingIgnore.endsWith('\n') ? '\n' : '')
             + '# Squad: ignore runtime state (logs, inbox, sessions)\n'
+            + '# Note: .squad/casting/* is identity and MUST be committed to main, not ignored\n'
             + missingIgnore.join('\n') + '\n';
-        await appendFile(gitignorePath, block);
+        await storage.append(gitignorePath, block);
         createdFiles.push(toRelativePath(gitignorePath));
     }
     // -------------------------------------------------------------------------
-    // Create .github/agents/squad.agent.md
+    // Conditionally add/remove squad-state .gitignore block
+    // When stateBackend is 'orphan' or 'two-layer', .squad/decisions.md and
+    // .squad/agents/*/history.md are owned by the squad-state branch — add a
+    // marker-delimited block so `git add .` cannot accidentally stage them.
+    // When stateBackend is 'local' (or undefined), remove the block if present.
     // -------------------------------------------------------------------------
-    const agentFile = join(teamRoot, '.github', 'agents', 'squad.agent.md');
-    if (!existsSync(agentFile) || !skipExisting) {
-        if (templatesDir && existsSync(join(templatesDir, 'squad.agent.md.template'))) {
-            let agentContent = readFileSync(join(templatesDir, 'squad.agent.md.template'), 'utf-8');
-            agentContent = stampVersionInContent(agentContent, version);
-            await mkdir(dirname(agentFile), { recursive: true });
-            await writeFile(agentFile, agentContent, 'utf-8');
-            createdFiles.push(toRelativePath(agentFile));
-        }
+    if (options.stateBackend === 'orphan' || options.stateBackend === 'two-layer') {
+        addSquadStateGitignoreBlock(gitignorePath, storage);
     }
     else {
-        skippedFiles.push(toRelativePath(agentFile));
+        removeSquadStateGitignoreBlock(gitignorePath, storage);
     }
-    // -------------------------------------------------------------------------
-    // Copy .squad/templates/ (optional)
-    // -------------------------------------------------------------------------
-    if (includeTemplates && templatesDir) {
-        const templatesDest = join(teamRoot, '.squad', 'templates');
-        if (!existsSync(templatesDest)) {
-            cpSync(templatesDir, templatesDest, { recursive: true });
-            createdFiles.push(toRelativePath(templatesDest));
-        }
-        else {
-            skippedFiles.push(toRelativePath(templatesDest));
-        }
-    }
-    // -------------------------------------------------------------------------
-    // Detect platform from git remote
-    // -------------------------------------------------------------------------
     let isGitHub = true;
     try {
         const remoteUrl = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: teamRoot, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
@@ -912,24 +1204,70 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     catch {
         // No git remote — assume GitHub (default)
     }
+    const mcpServers = buildMcpServerSpecs(isGitHub, version);
+    // -------------------------------------------------------------------------
+    // Create .github/agents/squad.agent.md
+    // -------------------------------------------------------------------------
+    const agentFile = join(options.agentFileRoot ?? teamRoot, '.github', 'agents', 'squad.agent.md');
+    if (includeCopilotClient && (!storage.existsSync(agentFile) || !skipExisting)) {
+        if (templatesDir && storage.existsSync(join(templatesDir, 'squad.agent.md.template'))) {
+            let agentContent = storage.readSync(join(templatesDir, 'squad.agent.md.template')) ?? '';
+            if (mcpConfigMode === 'agent-frontmatter') {
+                agentContent = injectMcpFrontmatter(agentContent, mcpServers);
+            }
+            agentContent = stampVersionInContent(agentContent, version);
+            await storage.write(agentFile, agentContent);
+            createdFiles.push(toRelativePath(agentFile));
+        }
+        else {
+            warnings.push(`squad.agent.md template not found (${join(templatesDir || '.squad/templates', 'squad.agent.md.template')}) — Copilot agent file was not created or not refreshed`);
+        }
+    }
+    else if (includeCopilotClient) {
+        skippedFiles.push(toRelativePath(agentFile));
+    }
+    // -------------------------------------------------------------------------
+    // Copy .squad/templates/ (optional)
+    // -------------------------------------------------------------------------
+    if (includeTemplates && templatesDir) {
+        const templatesDest = join(teamRoot, '.squad', 'templates');
+        if (!storage.existsSync(templatesDest)) {
+            copyRecursiveSync(templatesDir, templatesDest, storage);
+            createdFiles.push(toRelativePath(templatesDest));
+        }
+        else {
+            skippedFiles.push(toRelativePath(templatesDest));
+        }
+    }
     // -------------------------------------------------------------------------
     // Copy workflows (optional) — skip for ADO repos
     // -------------------------------------------------------------------------
-    if (includeWorkflows && isGitHub && templatesDir && existsSync(join(templatesDir, 'workflows'))) {
-        const workflowsSrc = join(templatesDir, 'workflows');
-        const workflowsDest = join(teamRoot, '.github', 'workflows');
-        if (statSync(workflowsSrc).isDirectory()) {
-            const allWorkflowFiles = readdirSync(workflowsSrc).filter(f => f.endsWith('.yml'));
-            const workflowFiles = allWorkflowFiles.filter(f => FRAMEWORK_WORKFLOWS.includes(f));
-            await mkdir(workflowsDest, { recursive: true });
-            for (const file of workflowFiles) {
-                const destFile = join(workflowsDest, file);
-                if (!existsSync(destFile) || !skipExisting) {
-                    cpSync(join(workflowsSrc, file), destFile);
-                    createdFiles.push(toRelativePath(destFile));
-                }
-                else {
-                    skippedFiles.push(toRelativePath(destFile));
+    if (includeCopilotClient && includeWorkflows && isGitHub && templatesDir && storage.existsSync(join(templatesDir, 'workflows'))) {
+        // In monorepo mode (agentFileRoot != teamRoot), skip workflow placement.
+        // GitHub Actions only reads from <repo-root>/.github/workflows/ — placing
+        // workflows in a subfolder has no effect. Multiple squads in one monorepo
+        // would also conflict on the same workflow files. (#939)
+        const isMonorepoSubfolder = !!options.agentFileRoot &&
+            pathResolve(options.agentFileRoot).toLowerCase() !== pathResolve(teamRoot).toLowerCase();
+        if (isMonorepoSubfolder) {
+            warnings.push('Skipped GitHub Actions workflows in monorepo-subfolder mode — workflows must be at the git root. Set up workflows manually or use a single shared workflow for all squads.');
+        }
+        else {
+            const workflowsSrc = join(templatesDir, 'workflows');
+            const workflowsDest = join(teamRoot, '.github', 'workflows');
+            if (storage.isDirectorySync(workflowsSrc)) {
+                const allWorkflowFiles = storage.listSync(workflowsSrc).filter(f => f.endsWith('.yml'));
+                const workflowFiles = allWorkflowFiles.filter(f => FRAMEWORK_WORKFLOWS.includes(f));
+                await storage.mkdir(workflowsDest, { recursive: true });
+                for (const file of workflowFiles) {
+                    const destFile = join(workflowsDest, file);
+                    if (!storage.existsSync(destFile) || !skipExisting) {
+                        storage.copySync(join(workflowsSrc, file), destFile);
+                        createdFiles.push(toRelativePath(destFile));
+                    }
+                    else {
+                        skippedFiles.push(toRelativePath(destFile));
+                    }
                 }
             }
         }
@@ -937,35 +1275,11 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     // -------------------------------------------------------------------------
     // Create sample MCP config (optional)
     // -------------------------------------------------------------------------
-    if (includeMcpConfig) {
+    if (includeCopilotClient && mcpConfigMode === 'copilot-file') {
         const mcpConfigPath = join(teamRoot, '.copilot', 'mcp-config.json');
-        if (!existsSync(mcpConfigPath)) {
-            const mcpSample = isGitHub
-                ? {
-                    mcpServers: {
-                        "EXAMPLE-github": {
-                            command: "npx",
-                            args: ["-y", "@anthropic/github-mcp-server"],
-                            env: {
-                                GITHUB_TOKEN: "${GITHUB_TOKEN}"
-                            }
-                        }
-                    }
-                }
-                : {
-                    mcpServers: {
-                        "EXAMPLE-azure-devops": {
-                            command: "npx",
-                            args: ["-y", "@azure/devops-mcp-server"],
-                            env: {
-                                AZURE_DEVOPS_ORG: "${AZURE_DEVOPS_ORG}",
-                                AZURE_DEVOPS_PAT: "${AZURE_DEVOPS_PAT}"
-                            }
-                        }
-                    }
-                };
-            await mkdir(dirname(mcpConfigPath), { recursive: true });
-            await writeFile(mcpConfigPath, JSON.stringify(mcpSample, null, 2) + '\n', 'utf-8');
+        if (!storage.existsSync(mcpConfigPath)) {
+            const mcpSample = buildMcpConfigJson(mcpServers);
+            await storage.write(mcpConfigPath, JSON.stringify(mcpSample, null, 2) + '\n');
             createdFiles.push(toRelativePath(mcpConfigPath));
         }
         else {
@@ -989,14 +1303,14 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     {
         const workstreamIgnoreEntry = '.squad-workstream';
         let currentIgnore = '';
-        if (existsSync(gitignorePath)) {
-            currentIgnore = readFileSync(gitignorePath, 'utf-8');
+        if (storage.existsSync(gitignorePath)) {
+            currentIgnore = storage.readSync(gitignorePath) ?? '';
         }
         if (!currentIgnore.includes(workstreamIgnoreEntry)) {
             const block = (currentIgnore && !currentIgnore.endsWith('\n') ? '\n' : '')
                 + '# Squad: SubSquad activation file (local to this machine)\n'
                 + workstreamIgnoreEntry + '\n';
-            await appendFile(gitignorePath, block);
+            await storage.append(gitignorePath, block);
             createdFiles.push(toRelativePath(gitignorePath));
         }
     }
@@ -1004,8 +1318,8 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     // Create .first-run marker
     // -------------------------------------------------------------------------
     const firstRunMarker = join(squadDir, '.first-run');
-    if (!existsSync(firstRunMarker)) {
-        await writeFile(firstRunMarker, new Date().toISOString() + '\n', 'utf-8');
+    if (!storage.existsSync(firstRunMarker)) {
+        await storage.write(firstRunMarker, new Date().toISOString() + '\n');
         createdFiles.push(toRelativePath(firstRunMarker));
     }
     // -------------------------------------------------------------------------
@@ -1013,12 +1327,13 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
     // -------------------------------------------------------------------------
     if (options.prompt) {
         const promptFile = join(squadDir, '.init-prompt');
-        await writeFile(promptFile, options.prompt, 'utf-8');
+        await storage.write(promptFile, options.prompt);
         createdFiles.push(toRelativePath(promptFile));
     }
     return {
         createdFiles,
         skippedFiles,
+        warnings,
         configPath,
         agentDirs,
         agentFile,
@@ -1031,10 +1346,10 @@ ${projectDescription ? `- **Description:** ${projectDescription}\n` : ''}- **Cre
  *
  * @param squadDir - Path to the .squad directory
  */
-export async function cleanupOrphanInitPrompt(squadDir) {
+export async function cleanupOrphanInitPrompt(squadDir, storage = new FSStorageProvider()) {
     const promptFile = join(squadDir, '.init-prompt');
-    if (existsSync(promptFile)) {
-        await unlink(promptFile);
+    if (storage.existsSync(promptFile)) {
+        await storage.delete(promptFile);
     }
 }
 //# sourceMappingURL=init.js.map

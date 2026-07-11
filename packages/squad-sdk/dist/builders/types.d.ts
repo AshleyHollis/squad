@@ -8,6 +8,7 @@
  *
  * @module builders/types
  */
+import type { SquadReasoningEffort } from '../adapter/types.js';
 /** Reference to an agent by name (e.g. `"@edie"` or `"edie"`). */
 export type AgentRef = string;
 /** Cron-like schedule expression or human-readable trigger. */
@@ -43,6 +44,8 @@ export interface BudgetDefinition {
 export interface DefaultsDefinition {
     /** Default model preference for agents that don't specify one. */
     readonly model?: BuilderModelId | ModelPreference;
+    /** Default reasoning effort for agents that don't specify one. */
+    readonly reasoningEffort?: SquadReasoningEffort;
     /** Default budget limits applied to agents that don't specify one. */
     readonly budget?: BudgetDefinition;
 }
@@ -74,6 +77,8 @@ export interface AgentDefinition {
     readonly charter?: string;
     /** Preferred model identifier or structured model preference. */
     readonly model?: BuilderModelId | ModelPreference;
+    /** Reasoning effort level for models that support it. */
+    readonly reasoningEffort?: SquadReasoningEffort;
     /** Optional token budget for this agent. */
     readonly budget?: BudgetDefinition;
     /** Tools this agent is allowed to use. */

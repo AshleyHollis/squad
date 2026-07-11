@@ -32,7 +32,12 @@ export declare class ShellLifecycle {
     private messageHistory;
     private discoveredAgents;
     constructor(options: LifecycleOptions);
-    /** Initialize the shell — verify .squad/, load team.md, discover agents. */
+    /**
+     * Initialize the shell — verify .squad/, load team.md, discover agents.
+     *
+     * Reads via FSStorageProvider so all file access is routed through the
+     * StorageProvider abstraction (Phase 3 migration).
+     */
     initialize(): Promise<void>;
     /** Get current shell state. */
     getState(): ShellState;
@@ -63,6 +68,12 @@ export interface WelcomeData {
     /** True on the very first launch after `squad init`. */
     isFirstRun: boolean;
 }
-/** Load welcome screen data from .squad/ directory. */
+/**
+ * Load welcome screen data from .squad/ directory.
+ *
+ * Uses FSStorageProvider (sync) so all reads are routed through the
+ * StorageProvider abstraction. Kept synchronous to preserve the React
+ * useState initializer contract in App.tsx (Phase 3 migration).
+ */
 export declare function loadWelcomeData(teamRoot: string): WelcomeData | null;
 //# sourceMappingURL=lifecycle.d.ts.map

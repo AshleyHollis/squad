@@ -11,11 +11,13 @@ import { success, BOLD, RESET, YELLOW, GREEN, DIM } from './output.js';
 import { fatal } from './errors.js';
 import { detectProjectType } from './project-type.js';
 import { getPackageVersion, stampVersion } from './version.js';
-import { initSquad as sdkInitSquad, cleanupOrphanInitPrompt, ensurePersonalSquadDir, resolveGlobalSquadPath, resolvePersonalSquadDir, clearResolveSquadCache, type InitOptions } from '@bradygaster/squad-sdk';
+import { initSquad as sdkInitSquad, cleanupOrphanInitPrompt, ensurePersonalSquadDir, resolveGlobalSquadPath, resolvePersonalSquadDir, clearResolveSquadCache, type AgentClient, type InitOptions } from '@bradygaster/squad-sdk';
 import { installGitHooks } from '../commands/install-hooks.js';
 import { liftInitMutableStateOntoOrphan } from '../commands/migrate-backend.js';
 import { resolveSquadStateMcpSpec } from './mcp-spec.js';
 import { describeMcpSpec } from './upgrade.js';
+import { getTemplatesDir } from './templates.js';
+import { scaffoldAgentClients } from './client-scaffolding.js';
 import { ensureSquadStateMcpInRoot, tombstoneStaleSquadStateInProjectMcp } from './mcp-root.js';
 import {
   readTeamMd,
@@ -89,7 +91,7 @@ const INIT_LANDMARKS = [
   { emoji: '📋', label: 'Skills & ceremonies' },
   { emoji: '🔧', label: 'Workflows & CI' },
   { emoji: '🧠', label: 'Identity & wisdom' },
-  { emoji: '🤖', label: 'Copilot agent prompt' },
+  { emoji: '🤖', label: 'Client routing & agent profiles' },
 ];
 
 /**
@@ -107,6 +109,8 @@ function showDeprecationWarning(): void {
  * Options for the init command.
  */
 export interface RunInitOptions {
+  /** Prompt-native clients to scaffold (default: Copilot for compatibility). */
+  clients?: AgentClient[];
   /** Project description prompt — stored for REPL auto-casting. */
   prompt?: string;
   /** If true, disable extraction from consult sessions (read-only consultations) */
@@ -130,6 +134,8 @@ export interface RunInitOptions {
  */
 export async function runInit(dest: string, options: RunInitOptions = {}): Promise<void> {
   const version = getPackageVersion();
+  const clients = options.clients ?? ['copilot'];
+  const includeCopilotClient = clients.includes('copilot');
 
   console.log();
   await typewrite(`${DIM}Let's build your team.${RESET}`, 8);
@@ -195,7 +201,8 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
       if (useShared) {
         console.log();
         console.log(`${GREEN}${BOLD}✓${RESET} Using shared .squad/ from ${mainCheckout}`);
-        console.log(`${DIM}  No changes made. Run ${CYAN}${BOLD}copilot --agent squad${RESET}${DIM} commands from the main checkout.${RESET}`);
+        const clientHint = includeCopilotClient ? 'copilot --agent squad' : 'Codex';
+        console.log(`${DIM}  No changes made. Continue with ${CYAN}${BOLD}${clientHint}${RESET}${DIM} from the main checkout.${RESET}`);
         console.log();
         return;
       }
@@ -237,14 +244,19 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
         name: 'fact-checker',
         role: 'fact-checker',
         displayName: 'Fact Checker',
-      }
+      },
+      { name: 'spec-constitution', role: 'spec-constitution', displayName: 'Specification Constitution' },
+      { name: 'spec-prd', role: 'spec-prd', displayName: 'PRD Lead' },
+      { name: 'spec-index', role: 'spec-index', displayName: 'Specification Index' },
+      { name: 'spec-feature', role: 'spec-feature', displayName: 'Feature Specification Lead' },
     ],
+    clients,
     configFormat: options.sdk ? 'sdk' : 'markdown',
     skipExisting: true,
-    includeWorkflows: options.includeWorkflows !== false,
+    includeWorkflows: includeCopilotClient && options.includeWorkflows !== false,
     includeTemplates: true,
-    includeMcpConfig: true,
-    mcpConfigMode: options.mcpFrontmatter ? 'agent-frontmatter' : 'copilot-file',
+    includeMcpConfig: includeCopilotClient,
+    mcpConfigMode: includeCopilotClient ? (options.mcpFrontmatter ? 'agent-frontmatter' : 'copilot-file') : undefined,
     projectType: projectType as any,
     version,
     prompt: options.prompt,
@@ -284,6 +296,26 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
   // immediately instead of after the 5-second TTL.
   clearResolveSquadCache();
 
+  // Persist the client selection alongside canonical Squad state, then create
+  // each client surface through the adapter registry.
+  const configPath = path.join(squadDir, 'config.json');
+  let clientConfig: Record<string, unknown> = {};
+  try {
+    const raw = storage.readSync(configPath);
+    if (raw) clientConfig = JSON.parse(raw);
+  } catch { /* start fresh */ }
+  clientConfig['clients'] = clients;
+  storage.writeSync(configPath, JSON.stringify(clientConfig, null, 2) + '\n');
+  const clientResult = scaffoldAgentClients({
+    teamRoot: dest,
+    agentFileRoot,
+    templatesDir: getTemplatesDir(),
+    clients,
+    overwrite: false,
+  });
+  result.createdFiles.push(...clientResult.createdFiles);
+  result.skippedFiles.push(...clientResult.skippedFiles);
+
   // ── Personal squad linking ─────────────────────────────────────────
   // When a personal squad directory exists and this is a repo init (not global),
   // set teamRoot in config.json to point to the global squad root that contains
@@ -307,7 +339,7 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
 
   // Ensure version is fully stamped in squad.agent.md
   const agentPath = path.join(agentFileRoot, '.github', 'agents', 'squad.agent.md');
-  if (storage.existsSync(agentPath)) {
+  if (includeCopilotClient && storage.existsSync(agentPath)) {
     stampVersion(agentPath, version);
   }
 
@@ -393,19 +425,21 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
         // .mcp.json files — see sdk/index.js loader) and tombstone any
         // stale project-level entry left by the SDK init writer in
         // `.copilot/mcp-config.json`. No HOME modifications.
-        try {
-          const mcpSpec = await resolveSquadStateMcpSpec(getPackageVersion());
-          const rootResult = ensureSquadStateMcpInRoot(dest, getPackageVersion(), mcpSpec);
-          if (rootResult.written) {
-            success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(mcpSpec)}) — Copilot CLI will auto-load on next invocation`);
-            console.log(`${DIM}  to remove later: edit ${rootResult.path} and delete squad_state${RESET}`);
+        if (includeCopilotClient) {
+          try {
+            const mcpSpec = await resolveSquadStateMcpSpec(getPackageVersion());
+            const rootResult = ensureSquadStateMcpInRoot(dest, getPackageVersion(), mcpSpec);
+            if (rootResult.written) {
+              success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(mcpSpec)}) — Copilot CLI will auto-load on next invocation`);
+              console.log(`${DIM}  to remove later: edit ${rootResult.path} and delete squad_state${RESET}`);
+            }
+            const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
+            if (tomb.removed) {
+              success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
+            }
+          } catch (err) {
+            console.warn(`${YELLOW}⚠ Could not install squad_state MCP entry in .mcp.json: ${err instanceof Error ? err.message : err}${RESET}`);
           }
-          const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
-          if (tomb.removed) {
-            success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
-          }
-        } catch (err) {
-          console.warn(`${YELLOW}⚠ Could not install squad_state MCP entry in .mcp.json: ${err instanceof Error ? err.message : err}${RESET}`);
         }
       }
     } else {
@@ -416,12 +450,13 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
   // iter-8: unconditionally mirror repo-root `.mcp.json` write + tombstone
   // for vanilla `squad init` (no --state-backend flag) so the squad_state
   // MCP entry is reachable regardless of init path. No HOME modifications.
-  try {
-    const mcpSpec = await resolveSquadStateMcpSpec(version);
-    const rootResult = ensureSquadStateMcpInRoot(dest, version, mcpSpec);
-    if (rootResult.written) {
-      success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(mcpSpec)}) — Copilot CLI will auto-load on next invocation`);
-    }
+  if (includeCopilotClient) {
+    try {
+      const mcpSpec = await resolveSquadStateMcpSpec(version);
+      const rootResult = ensureSquadStateMcpInRoot(dest, version, mcpSpec);
+      if (rootResult.written) {
+        success(`installed squad_state MCP server to .mcp.json (${describeMcpSpec(mcpSpec)}) — Copilot CLI will auto-load on next invocation`);
+      }
     // iter-8: do NOT write to ~/.copilot/mcp-config.json. The repo-root
     // .mcp.json write above is sufficient for Copilot CLI ≥1.0.59 (which
     // walks up from cwd to git root looking for .mcp.json) AND for
@@ -429,17 +464,19 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
     // launch `copilot -p` from outside the project root should use
     // `--additional-mcp-config @.mcp.json` (already documented at the end
     // of this command). See bradygaster/squad#1296.
-    const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
-    if (tomb.removed) {
-      success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
+      const tomb = tombstoneStaleSquadStateInProjectMcp(dest);
+      if (tomb.removed) {
+        success(`removed stale squad_state from ${tomb.path} (now lives in .mcp.json)`);
+      }
+    } catch {
+      // best-effort: .mcp.json write failure does not block init
     }
-  } catch {
-    // best-effort: .mcp.json write failure does not block init
   }
 
   // Report .init-prompt storage
   if (options.prompt) {
-    success(`.init-prompt stored — team will be cast when you run ${CYAN}${BOLD}copilot --agent squad${RESET}`);
+    const runtime = includeCopilotClient ? `${CYAN}${BOLD}copilot --agent squad${RESET}` : `${CYAN}${BOLD}Codex${RESET}`;
+    success(`.init-prompt stored — team will be cast when you open the project in ${runtime}`);
   }
 
   // Report created files
@@ -459,7 +496,7 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
   // This enables .github/copilot-instructions.md and adds Coding Agent
   // to the team roster, allowing squad-labeled issues to be auto-assigned.
   const teamContent = readTeamMd(squadDir);
-  if (!hasCopilot(teamContent)) {
+  if (includeCopilotClient && !hasCopilot(teamContent)) {
     if (process.stdin.isTTY) {
       const { createInterface } = await import('node:readline/promises');
       const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -509,10 +546,15 @@ export async function runInit(dest: string, options: RunInitOptions = {}): Promi
 
   if (!isInitNoColor()) await sleep(80);
   console.log();
-  console.log(`${GREEN}${BOLD}Squad initialized.${RESET} Run ${CYAN}${BOLD}copilot --agent squad${RESET} and tell it what you're building.`);
-  console.log();
-  console.log(`${DIM}Tip: for non-interactive scripts that need squad_state tools, add to package.json:${RESET}`);
-  console.log(`${DIM}  "squad:copilot": "copilot --agent squad --additional-mcp-config @.mcp.json"${RESET}`);
+  const nextStep = includeCopilotClient
+    ? `Run ${CYAN}${BOLD}copilot --agent squad${RESET}`
+    : `Open this repository in ${CYAN}${BOLD}Codex${RESET} and invoke ${CYAN}${BOLD}$squad${RESET}`;
+  console.log(`${GREEN}${BOLD}Squad initialized.${RESET} ${nextStep} and tell it what you're building.`);
+  if (includeCopilotClient) {
+    console.log();
+    console.log(`${DIM}Tip: for non-interactive scripts that need squad_state tools, add to package.json:${RESET}`);
+    console.log(`${DIM}  "squad:copilot": "copilot --agent squad --additional-mcp-config @.mcp.json"${RESET}`);
+  }
   console.log();
 
   // ── Personal squad bridge ───────────────────────────────────────────

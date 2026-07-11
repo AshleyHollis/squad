@@ -8,6 +8,7 @@
  */
 
 import { join } from 'path';
+import { homedir } from 'os';
 import type { StorageProvider } from '../storage/index.js';
 import { FSStorageProvider } from '../storage/index.js';
 import type { ModelId, ModelTier } from '../runtime/config.js';
@@ -633,6 +634,37 @@ export function readModelPreference(squadDir: string, storage: StorageProvider =
   } catch {
     return null;
   }
+}
+
+/**
+ * Read the active Copilot CLI model when the host exposes it.
+ *
+ * The explicit environment value wins, followed by COPILOT_HOME and the
+ * conventional per-user settings file. Callers opt into this lookup so the
+ * normal model resolver remains deterministic in non-Copilot clients.
+ */
+export function readCopilotSessionModel(storage: StorageProvider = new FSStorageProvider()): string | null {
+  const envModel = process.env['COPILOT_MODEL']?.trim();
+  if (envModel) return envModel;
+
+  const candidates: string[] = [];
+  const copilotHome = process.env['COPILOT_HOME'];
+  if (copilotHome) candidates.push(join(copilotHome, 'settings.json'));
+  candidates.push(join(homedir(), '.copilot', 'settings.json'));
+
+  for (const settingsPath of candidates) {
+    if (!storage.existsSync(settingsPath)) continue;
+    try {
+      const raw = storage.readSync(settingsPath);
+      const parsed = raw ? JSON.parse(raw) as Record<string, unknown> : null;
+      const model = typeof parsed?.['model'] === 'string' ? parsed['model'].trim() : '';
+      if (model) return model;
+    } catch {
+      // Ignore malformed or unreadable host settings and try the next source.
+    }
+  }
+
+  return null;
 }
 
 /**

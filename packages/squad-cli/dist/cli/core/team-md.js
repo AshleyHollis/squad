@@ -1,24 +1,29 @@
 /**
  * team.md parser and editor utilities — zero dependencies
  */
-import fs from 'node:fs';
 import path from 'node:path';
+import { FSStorageProvider } from '@bradygaster/squad-sdk';
+const storage = new FSStorageProvider();
 /**
  * Read team.md content from squad directory
  */
 export function readTeamMd(squadDir) {
     const teamMdPath = path.join(squadDir, 'team.md');
-    if (!fs.existsSync(teamMdPath)) {
+    if (!storage.existsSync(teamMdPath)) {
         throw new Error('team.md not found — run init first');
     }
-    return fs.readFileSync(teamMdPath, 'utf8');
+    const content = storage.readSync(teamMdPath);
+    if (content === undefined) {
+        throw new Error('team.md not found — run init first');
+    }
+    return content;
 }
 /**
  * Write team.md content to squad directory
  */
 export function writeTeamMd(squadDir, content) {
     const teamMdPath = path.join(squadDir, 'team.md');
-    fs.writeFileSync(teamMdPath, content, 'utf8');
+    storage.writeSync(teamMdPath, content);
 }
 /**
  * Check if @copilot section exists in team.md

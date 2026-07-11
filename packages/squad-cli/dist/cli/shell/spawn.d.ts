@@ -4,7 +4,6 @@
  * Creates SDK sessions via SquadClient, sends the task, and streams the response.
  */
 import { SquadClient } from '@bradygaster/squad-sdk/client';
-import { type TaskType } from '@bradygaster/squad-sdk/agents';
 import { SessionRegistry } from './sessions.js';
 export interface SpawnOptions {
     /** Wait for completion (sync) or fire-and-track (background) */
@@ -17,10 +16,6 @@ export interface SpawnOptions {
     client?: SquadClient;
     /** Working directory for the session */
     teamRoot?: string;
-    /** User-specified model override (highest priority) */
-    model?: string;
-    /** Task type for automatic model selection */
-    taskType?: TaskType;
 }
 export interface ToolDefinition {
     name: string;
@@ -35,8 +30,11 @@ export interface SpawnResult {
 }
 /**
  * Load agent charter from .squad/agents/{name}/charter.md
+ *
+ * Reads via SquadState → AgentHandle.charter() so all file access is
+ * routed through the StorageProvider abstraction.
  */
-export declare function loadAgentCharter(agentName: string, teamRoot?: string): string;
+export declare function loadAgentCharter(agentName: string, teamRoot?: string): Promise<string>;
 /**
  * Build system prompt for an agent from their charter + optional context
  */

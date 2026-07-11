@@ -7,8 +7,8 @@
  *
  * @module config/legacy-fallback
  */
-import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { FSStorageProvider } from '../storage/index.js';
 import { DEFAULT_CONFIG } from '../runtime/config.js';
 import { parseAgentDoc } from './agent-doc.js';
 import { parseRoutingMarkdown } from './routing.js';
@@ -41,14 +41,14 @@ const LEGACY_TEAM_PATHS = [
  * @param dir - Project root directory
  * @returns true if legacy format is detected
  */
-export function detectLegacySetup(dir) {
+export function detectLegacySetup(dir, storage = new FSStorageProvider()) {
     for (const relPath of LEGACY_AGENT_PATHS) {
-        if (existsSync(join(dir, relPath)))
+        if (storage.existsSync(join(dir, relPath)))
             return true;
     }
     // Also detect bare .ai-team/ directories with team or routing files
     for (const relPath of [...LEGACY_ROUTING_PATHS, ...LEGACY_TEAM_PATHS]) {
-        if (existsSync(join(dir, relPath)))
+        if (storage.existsSync(join(dir, relPath)))
             return true;
     }
     return false;
@@ -68,15 +68,15 @@ export function detectLegacySetup(dir) {
  * @param dir - Project root directory
  * @returns Parsed LegacyConfig, or undefined if no legacy file found
  */
-export function loadLegacyAgentMd(dir) {
+export function loadLegacyAgentMd(dir, storage = new FSStorageProvider()) {
     // Find the agent doc
     let agentMdPath;
     let agentMdContent;
     for (const relPath of LEGACY_AGENT_PATHS) {
         const fullPath = join(dir, relPath);
-        if (existsSync(fullPath)) {
+        if (storage.existsSync(fullPath)) {
             agentMdPath = fullPath;
-            agentMdContent = readFileSync(fullPath, 'utf-8');
+            agentMdContent = storage.readSync(fullPath);
             break;
         }
     }
@@ -91,17 +91,19 @@ export function loadLegacyAgentMd(dir) {
     let routingRules = [];
     for (const relPath of LEGACY_ROUTING_PATHS) {
         const fullPath = join(dir, relPath);
-        if (existsSync(fullPath)) {
-            const routingContent = readFileSync(fullPath, 'utf-8');
-            const routingConfig = parseRoutingMarkdown(routingContent);
-            routingRules = routingConfig.rules;
+        if (storage.existsSync(fullPath)) {
+            const routingContent = storage.readSync(fullPath);
+            if (routingContent !== undefined) {
+                const routingConfig = parseRoutingMarkdown(routingContent);
+                routingRules = routingConfig.rules;
+            }
             break;
         }
     }
     // Check for .ai-team directory
-    const hasAiTeamDir = existsSync(join(dir, '.ai-team')) &&
-        (existsSync(join(dir, '.ai-team', 'team.md')) ||
-            existsSync(join(dir, '.ai-team', 'routing.md')));
+    const hasAiTeamDir = storage.existsSync(join(dir, '.ai-team')) &&
+        (storage.existsSync(join(dir, '.ai-team', 'team.md')) ||
+            storage.existsSync(join(dir, '.ai-team', 'routing.md')));
     return {
         systemPrompt: agentMdContent,
         tools: parsed.tools,

@@ -9,24 +9,56 @@
  * Bidirectional: keyboard input from terminal AND phone both go to copilot.
  */
 import path from 'node:path';
-import fs from 'node:fs';
+// createReadStream retained — streaming not in StorageProvider scope
+import { createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { RemoteBridge } from '@bradygaster/squad-sdk';
+import { FSStorageProvider, RemoteBridge } from '@bradygaster/squad-sdk';
+import { withAdditionalMcpConfig } from '../core/copilot-invocation.js';
+const storage = new FSStorageProvider();
 import { isDevtunnelAvailable, createTunnel, destroyTunnel, getMachineId, getGitInfo, } from './rc-tunnel.js';
 const BOLD = '\x1b[1m';
 const RESET = '\x1b[0m';
 const DIM = '\x1b[2m';
 const GREEN = '\x1b[32m';
 const YELLOW = '\x1b[33m';
+const MISSING_MODULE_RE = /\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND)\b|Cannot find module|Cannot find package/i;
+async function checkNodePty() {
+    try {
+        return await import('node-pty');
+    }
+    catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        if (MISSING_MODULE_RE.test(detail)) {
+            throw new Error('node-pty not available. Install it for PTY support:');
+        }
+        throw new Error('node-pty not available. Install it for PTY support:', {
+            cause: detail,
+        });
+    }
+}
 export async function runStart(cwd, options) {
+    // ─── Verify node-pty availability FIRST (before any side effects) ───
+    let nodePty;
+    try {
+        nodePty = await checkNodePty();
+    }
+    catch (err) {
+        const detail = err instanceof Error && typeof err.cause === 'string' ? err.cause : undefined;
+        console.error(`${YELLOW}\u2717${RESET} ${err.message}`);
+        console.error(`  ${DIM}npm install -g node-pty${RESET}`);
+        if (detail) {
+            console.error(`\n${DIM}Error: ${detail}${RESET}`);
+        }
+        process.exit(1);
+    }
     const { repo, branch } = getGitInfo(cwd);
     const machine = getMachineId();
-    const squadDir = fs.existsSync(path.join(cwd, '.squad'))
+    const squadDir = storage.existsSync(path.join(cwd, '.squad'))
         ? path.join(cwd, '.squad')
-        : fs.existsSync(path.join(cwd, '.ai-team'))
+        : storage.existsSync(path.join(cwd, '.ai-team'))
             ? path.join(cwd, '.ai-team')
             : '';
-    // ─── Setup remote bridge FIRST (before PTY takes over terminal) ───
+    // ─── Setup remote bridge (after verifying PTY is available) ───
     let bridge = null;
     let tunnelUrl = '';
     const config = {
@@ -61,14 +93,19 @@ export async function runStart(cwd, options) {
             return;
         }
         try {
-            const stat = fs.statSync(filePath);
-            if (stat.isDirectory()) {
+            const stat = storage.statSync(filePath);
+            if (stat?.isDirectory) {
                 filePath = path.join(filePath, 'index.html');
-                if (!fs.existsSync(filePath)) {
+                if (!storage.existsSync(filePath)) {
                     res.writeHead(404);
                     res.end();
                     return;
                 }
+            }
+            else if (!stat) {
+                res.writeHead(404);
+                res.end();
+                return;
             }
         }
         catch {
@@ -76,7 +113,7 @@ export async function runStart(cwd, options) {
             res.end();
             return;
         }
-        const servePath = fs.existsSync(filePath) ? filePath : path.join(uiDir, 'index.html');
+        const servePath = storage.existsSync(filePath) ? filePath : path.join(uiDir, 'index.html');
         const ext = path.extname(servePath);
         const mimes = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
         const headers = {
@@ -88,7 +125,7 @@ export async function runStart(cwd, options) {
             headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; font-src 'self' https://cdn.jsdelivr.net";
         }
         res.writeHead(200, headers);
-        const stream = fs.createReadStream(servePath);
+        const stream = createReadStream(servePath);
         stream.on('error', () => { if (!res.headersSent) {
             res.writeHead(500);
         } res.end(); });
@@ -103,7 +140,7 @@ export async function runStart(cwd, options) {
             tunnelUrl = tunnelUrlWithToken;
             console.log(`${GREEN}✓${RESET} Remote: ${BOLD}${tunnelUrlWithToken}${RESET}`);
             try {
-                // @ts-ignore
+                // @ts-expect-error — qrcode-terminal is an optional dependency
                 const qrcode = (await import('qrcode-terminal'));
                 qrcode.default.generate(tunnelUrlWithToken, { small: true }, (code) => { console.log(code); });
             }
@@ -117,55 +154,11 @@ export async function runStart(cwd, options) {
         }
     }
     else if (options.tunnel) {
-        const localUrl = `http://localhost:${actualPort}?token=${bridge.getSessionToken()}`;
-        console.log(`${YELLOW}⚠${RESET} devtunnel not installed. Install with: winget install Microsoft.devtunnel`);
-        console.log(`${GREEN}✓${RESET} Local: ${BOLD}${localUrl}${RESET}`);
+        console.log(`${YELLOW}⚠${RESET} devtunnel not installed. Local mirror on port ${actualPort}.`);
     }
     // ─── Spawn copilot in PTY ─────────────────────────────────
-    // Dynamic import node-pty (native module, optional dependency)
-    let nodePty;
-    try {
-        nodePty = await import('node-pty');
-    }
-    catch {
-        console.error(`${YELLOW}✗${RESET} node-pty is required for 'squad start' but could not be loaded.`);
-        console.error(`  Install it with: npm install -g node-pty`);
-        console.error(`  (Requires a C++ build toolchain — on Windows run: npm install -g windows-build-tools)`);
-        process.exit(1);
-    }
-    let defaultCmd = 'copilot';
-    // On Windows, try known install locations in order of preference
-    if (process.platform === 'win32') {
-        const candidates = [
-            // Global npm install
-            path.join('C:', 'ProgramData', 'global-npm', 'node_modules', '@github', 'copilot', 'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe'),
-        ];
-        // WinGet install (dynamic path with package hash)
-        const wingetBase = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Packages');
-        if (fs.existsSync(wingetBase)) {
-            try {
-                const dirs = fs.readdirSync(wingetBase).filter(d => d.startsWith('GitHub.Copilot_'));
-                for (const dir of dirs) {
-                    candidates.push(path.join(wingetBase, dir, 'copilot.exe'));
-                }
-            }
-            catch { /* ignore */ }
-        }
-        // Resolve from PATH using where.exe
-        try {
-            const { execSync } = await import('node:child_process');
-            const wherePath = execSync('where copilot', { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] }).trim().split('\n')[0].trim();
-            if (wherePath)
-                candidates.push(wherePath);
-        }
-        catch { /* not in PATH */ }
-        for (const candidate of candidates) {
-            if (fs.existsSync(candidate)) {
-                defaultCmd = candidate;
-                break;
-            }
-        }
-    }
+    const copilotExePath = path.join('C:', 'ProgramData', 'global-npm', 'node_modules', '@github', 'copilot', 'node_modules', '@github', 'copilot-win32-x64', 'copilot.exe');
+    const defaultCmd = storage.existsSync(copilotExePath) ? copilotExePath : 'copilot';
     const copilotCmd = options.command || defaultCmd;
     const cols = process.stdout.columns || 120;
     const rows = process.stdout.rows || 30;
@@ -173,6 +166,13 @@ export async function runStart(cwd, options) {
     if (copilotExtraArgs.length > 0) {
         console.log(`  ${DIM}Copilot flags:${RESET} ${copilotExtraArgs.join(' ')}\n`);
     }
+    // Inject --additional-mcp-config so the project-level mcp-config.json
+    // actually loads in Copilot CLI 1.0.58 (which silently ignores the
+    // project file otherwise). Only injects when invoking the bare `copilot`
+    // binary; user-overridden commands are left untouched.
+    const finalCopilotArgs = (copilotCmd === 'copilot' || copilotCmd === copilotExePath)
+        ? withAdditionalMcpConfig('copilot', copilotExtraArgs, cwd)
+        : copilotExtraArgs;
     // F-07: Security — blocklist dangerous environment variables for PTY
     const DANGEROUS_VARS = new Set(['NODE_OPTIONS', 'NODE_REPL_HISTORY', 'NODE_EXTRA_CA_CERTS',
         'NODE_PATH', 'NODE_REDIRECT_WARNINGS', 'NODE_PENDING_DEPRECATION',
@@ -187,7 +187,7 @@ export async function runStart(cwd, options) {
             safeEnv[k] = v;
         }
     }
-    const pty = nodePty.spawn(copilotCmd, copilotExtraArgs, {
+    const pty = nodePty.spawn(copilotCmd, finalCopilotArgs, {
         name: 'xterm-256color',
         cols,
         rows,
@@ -246,7 +246,7 @@ export async function runStart(cwd, options) {
             // Only log, do NOT write raw input to PTY
             const auditPath = bridge?.getAuditLogPath();
             if (auditPath) {
-                fs.appendFileSync(auditPath, `${new Date().toISOString()} [remote] [RAW] ${JSON.stringify(msg)}\n`);
+                storage.appendSync(auditPath, `${new Date().toISOString()} [remote] [RAW] ${JSON.stringify(msg)}\n`);
             }
         }
     });

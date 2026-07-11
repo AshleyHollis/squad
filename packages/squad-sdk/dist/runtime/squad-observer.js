@@ -7,8 +7,11 @@
  *
  * @module runtime/squad-observer
  */
-import fs from 'node:fs';
+// fs.watch and fs.FSWatcher retained — not in StorageProvider scope
+import { lstatSync, readdirSync, watch } from 'node:fs';
 import path from 'node:path';
+import { FSStorageProvider } from '../storage/fs-storage-provider.js';
+const storage = new FSStorageProvider();
 import { SpanStatusCode } from './otel-api.js';
 import { getTracer } from './otel.js';
 // ============================================================================
@@ -67,7 +70,7 @@ export class SquadObserver {
     start() {
         if (this.running)
             return;
-        if (!fs.existsSync(this.config.squadDir)) {
+        if (!storage.existsSync(this.config.squadDir)) {
             throw new Error(`Squad directory not found: ${this.config.squadDir}`);
         }
         const tracer = getTracer('squad-observer');
@@ -78,7 +81,7 @@ export class SquadObserver {
             },
         });
         try {
-            this.watcher = fs.watch(this.config.squadDir, { recursive: true }, (eventType, filename) => {
+            this.watcher = watch(this.config.squadDir, { recursive: true }, (eventType, filename) => {
                 if (!filename)
                     return;
                 // Skip high-churn directories that don't affect squad state
@@ -142,13 +145,17 @@ export class SquadObserver {
         }, this.config.debounceMs));
     }
     processChange(filename) {
-        const absolutePath = path.join(this.config.squadDir, filename);
-        const category = classifyFile(filename);
-        const exists = fs.existsSync(absolutePath);
+        const relativePath = this.resolveChangedRelativePath(filename);
+        const squadDirName = path.basename(this.config.squadDir);
+        if (!relativePath || relativePath === squadDirName)
+            return;
+        const absolutePath = path.join(this.config.squadDir, relativePath);
+        const category = classifyFile(relativePath);
+        const exists = storage.existsSync(absolutePath);
         // Determine change type — basic heuristic since fs.watch doesn't tell us
         const changeType = exists ? 'modified' : 'deleted';
         const change = {
-            relativePath: filename,
+            relativePath,
             absolutePath,
             changeType,
             category,
@@ -160,6 +167,63 @@ export class SquadObserver {
         if (this.config.eventBus) {
             this.emitEvent(change);
         }
+    }
+    resolveChangedRelativePath(filename) {
+        const normalized = filename.replace(/\\/g, '/');
+        const squadDirName = path.basename(this.config.squadDir);
+        const withoutSquadPrefix = normalized.startsWith(`${squadDirName}/`)
+            ? normalized.slice(squadDirName.length + 1)
+            : normalized;
+        if (classifyFile(withoutSquadPrefix) !== 'unknown')
+            return withoutSquadPrefix;
+        if (normalized === squadDirName) {
+            return this.findMostRecentlyModifiedFile(this.config.squadDir) ?? withoutSquadPrefix;
+        }
+        return withoutSquadPrefix;
+    }
+    findMostRecentlyModifiedFile(dir, relativeTo = dir) {
+        let newest = null;
+        let entries;
+        try {
+            entries = readdirSync(dir, { withFileTypes: true });
+        }
+        catch {
+            return null;
+        }
+        for (const entry of entries) {
+            if (entry.isSymbolicLink())
+                continue;
+            const absolutePath = path.join(dir, entry.name);
+            let stat;
+            try {
+                stat = lstatSync(absolutePath);
+            }
+            catch {
+                continue;
+            }
+            if (stat.isSymbolicLink())
+                continue;
+            if (stat.isDirectory()) {
+                const nested = this.findMostRecentlyModifiedFile(absolutePath, relativeTo);
+                if (!nested)
+                    continue;
+                try {
+                    const nestedStat = lstatSync(path.join(relativeTo, nested));
+                    if (!nestedStat.isSymbolicLink() && (!newest || nestedStat.mtimeMs > newest.mtimeMs)) {
+                        newest = { relativePath: nested, mtimeMs: nestedStat.mtimeMs };
+                    }
+                }
+                catch {
+                    continue;
+                }
+                continue;
+            }
+            const relativePath = path.relative(relativeTo, absolutePath).replace(/\\/g, '/');
+            if (!newest || stat.mtimeMs > newest.mtimeMs) {
+                newest = { relativePath, mtimeMs: stat.mtimeMs };
+            }
+        }
+        return newest?.relativePath ?? null;
     }
     emitSpan(change) {
         const tracer = getTracer('squad-observer');
