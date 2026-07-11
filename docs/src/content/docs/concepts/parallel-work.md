@@ -172,22 +172,22 @@ First match wins:
 | Git / Release | `claude-haiku-4.5` | Changelogs, tags, version bumps |
 | Designer / Visual | `claude-opus-4.5` | Vision capability required |
 
-### Model Catalog (16 models)
+### Model Catalog
 
 Squad supports models across three tiers:
 
-- **Premium:** claude-opus-4.6, claude-opus-4.6-fast, claude-opus-4.5
-- **Standard:** claude-sonnet-4.5, gpt-5.2-codex, claude-sonnet-4, gpt-5.2, gpt-5.1-codex, gpt-5.1, gpt-5, gemini-3-pro-preview
-- **Fast/Cheap:** claude-haiku-4.5, gpt-5.1-codex-mini, gpt-4.1, gpt-5-mini, gpt-5.1-codex-mini
+- **Premium:** claude-opus-4.7, claude-opus-4.6, claude-opus-4.6-fast, claude-opus-4.5
+- **Standard:** gpt-5.5, claude-sonnet-4.6, gpt-5.4, gpt-5.3-codex, claude-sonnet-4.5, claude-sonnet-4, gemini-3-pro-preview
+- **Fast/Cheap:** claude-haiku-4.5, gpt-5.4-mini, gpt-5.4-nano, gpt-4.1, gpt-5-mini
 
 ### Fallback Chains
 
 If a model is unavailable (plan restriction, rate limit, deprecation), Squad silently retries with the next in chain. Never falls back **up** in tier — a fast task won't land on a premium model.
 
 ```
-Premium:  claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.5
-Standard: claude-sonnet-4.5 → gpt-5.2-codex → claude-sonnet-4 → gpt-5.2
-Fast:     claude-haiku-4.5 → gpt-5.1-codex-mini → gpt-4.1 → gpt-5-mini
+Premium:  claude-opus-4.7 → gpt-5.5 → claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6
+Standard: claude-sonnet-4.6 → gpt-5.5 → gpt-5.4 → gpt-5.3-codex → claude-sonnet-4.5 → claude-sonnet-4
+Fast:     claude-haiku-4.5 → gpt-5.4-mini → gpt-5.4-nano → gpt-4.1 → gpt-5-mini
 ```
 
 ---

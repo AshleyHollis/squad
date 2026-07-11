@@ -130,16 +130,15 @@ Squad supports these models (as of v0.2.0):
 - `claude-opus-4.5` — previous Opus generation
 
 **Standard tier** (balanced quality/cost):
-- `claude-sonnet-4.5` — current default for code tasks
-- `claude-sonnet-4` — previous Sonnet generation
-- `gemini-3-pro-preview` — Google's latest
-- `gpt-5.3-codex` — OpenAI Codex, code-specialized
-- `gpt-5.2-codex`
-- `gpt-5.2`
-- `gpt-5.1-codex-max`
-- `gpt-5.1-codex`
-- `gpt-5.1`
-- `gpt-5`
+- `gpt-5.5` — OpenAI's latest flagship, strong on multi-step agentic coding
+- `claude-sonnet-4.6` — current default for code tasks
+- `claude-sonnet-4.5` — previous Sonnet generation
+- `claude-sonnet-4`
+- `gpt-5.4` — versatile general-purpose
+- `gpt-5.3-codex` — OpenAI Codex, code-specialized, **long-term support**
+- `gemini-3-pro-preview`, `gemini-3.1-pro` — Google's latest
+
+**Deprecated** (still in catalog for compatibility, do not select): `gpt-5.2-codex`, `gpt-5.2`, `gpt-5.1-codex-max`, `gpt-5.1-codex`, `gpt-5.1`
 
 **Fast/cheap tier** (fast responses, lower cost):
 - `claude-haiku-4.5` — current default for non-code tasks

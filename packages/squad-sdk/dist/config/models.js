@@ -7,12 +7,24 @@
  * @module config/models
  */
 import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { homedir } from 'os';
 import { join } from 'path';
 /**
  * Full model catalog from squad.agent.md.
  */
 export const MODEL_CATALOG = [
     // Premium tier - highest quality, slowest, most expensive
+    {
+        id: 'claude-opus-4.7',
+        tier: 'premium',
+        provider: 'anthropic',
+        family: 'claude',
+        vision: true,
+        useCases: ['architecture proposals', 'security audits', 'complex design'],
+        cost: 10,
+        speed: 3,
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
+    },
     {
         id: 'claude-opus-4.6',
         tier: 'premium',
@@ -22,7 +34,7 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'security audits', 'complex design'],
         cost: 10,
         speed: 3,
-        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
     },
     {
         id: 'claude-opus-4.6-fast',
@@ -33,7 +45,7 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'urgent reviews'],
         cost: 9,
         speed: 6,
-        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
     },
     {
         id: 'claude-opus-4.5',
@@ -44,9 +56,19 @@ export const MODEL_CATALOG = [
         useCases: ['architecture proposals', 'reviewer gates'],
         cost: 9,
         speed: 3,
-        pricing: { inputPerToken: 0.000015, outputPerToken: 0.000075 },
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000025 },
     },
     // Standard tier - balanced quality, speed, cost
+    {
+        id: 'gpt-5.5',
+        tier: 'standard',
+        provider: 'openai',
+        family: 'gpt',
+        useCases: ['complex agentic tasks', 'multi-step coding', 'flagship general purpose'],
+        cost: 8,
+        speed: 5,
+        pricing: { inputPerToken: 0.000005, outputPerToken: 0.00003 },
+    },
     {
         id: 'claude-sonnet-4.6',
         tier: 'standard',
@@ -78,6 +100,7 @@ export const MODEL_CATALOG = [
         cost: 4,
         speed: 7,
         pricing: { inputPerToken: 0.000003, outputPerToken: 0.000015 },
+        deprecated: true, // Deprecated in Copilot on 2026-05-06
     },
     {
         id: 'gpt-5.4',
@@ -87,17 +110,17 @@ export const MODEL_CATALOG = [
         useCases: ['general purpose', 'code generation', 'analysis'],
         cost: 6,
         speed: 7,
-        pricing: { inputPerToken: 0.000005, outputPerToken: 0.000015 },
+        pricing: { inputPerToken: 0.0000025, outputPerToken: 0.000015 },
     },
     {
         id: 'gpt-5.3-codex',
         tier: 'standard',
         provider: 'openai',
         family: 'gpt',
-        useCases: ['heavy code generation', 'multi-file refactors'],
+        useCases: ['heavy code generation', 'multi-file refactors', 'long-term-support codex'],
         cost: 5,
         speed: 6,
-        pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        pricing: { inputPerToken: 0.00000175, outputPerToken: 0.000014 },
     },
     {
         id: 'gpt-5.2-codex',
@@ -108,6 +131,7 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        deprecated: true, // Copilot deprecation announced 2026-05-01
     },
     {
         id: 'gpt-5.2',
@@ -118,6 +142,7 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        deprecated: true, // Copilot deprecation announced 2026-05-01
     },
     {
         id: 'gpt-5.1-codex-max',
@@ -128,6 +153,7 @@ export const MODEL_CATALOG = [
         cost: 6,
         speed: 5,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5.1-codex',
@@ -138,6 +164,7 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5.1',
@@ -148,6 +175,7 @@ export const MODEL_CATALOG = [
         cost: 5,
         speed: 6,
         pricing: { inputPerToken: 0.0000025, outputPerToken: 0.00001 },
+        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5',
@@ -178,7 +206,27 @@ export const MODEL_CATALOG = [
         useCases: ['boilerplate', 'changelogs', 'simple fixes'],
         cost: 2,
         speed: 9,
-        pricing: { inputPerToken: 0.0000008, outputPerToken: 0.000004 },
+        pricing: { inputPerToken: 0.000001, outputPerToken: 0.000005 },
+    },
+    {
+        id: 'gpt-5.4-mini',
+        tier: 'fast',
+        provider: 'openai',
+        family: 'gpt',
+        useCases: ['scaffolding', 'lightweight code tasks', 'triage'],
+        cost: 2,
+        speed: 9,
+        pricing: { inputPerToken: 0.0000005, outputPerToken: 0.000002 },
+    },
+    {
+        id: 'gpt-5.4-nano',
+        tier: 'fast',
+        provider: 'openai',
+        family: 'gpt',
+        useCases: ['typo fixes', 'renames', 'minimal tasks'],
+        cost: 1,
+        speed: 10,
+        pricing: { inputPerToken: 0.0000001, outputPerToken: 0.0000004 },
     },
     {
         id: 'gpt-5.1-codex-mini',
@@ -189,6 +237,7 @@ export const MODEL_CATALOG = [
         cost: 2,
         speed: 9,
         pricing: { inputPerToken: 0.0000003, outputPerToken: 0.0000012 },
+        deprecated: true, // Copilot deprecated 2026-04-03
     },
     {
         id: 'gpt-5-mini',
@@ -212,12 +261,21 @@ export const MODEL_CATALOG = [
     }
 ];
 /**
- * Default fallback chains per tier from squad.agent.md.
+ * Default fallback chains per tier.
+ *
+ * Ordering principle: latest first, with the user's preferred flagship leading each
+ * chain. GPT-5.5 leads premium and standard per explicit user preference. Deprecated
+ * models (gpt-5.2*, gpt-5.1*, claude-sonnet-4) are excluded from chains but kept in
+ * MODEL_CATALOG for backwards compatibility with existing user config references.
+ *
+ * Caveat: GPT-5.5 vision capability is not documented in Copilot's model page.
+ * Visual/vision-required tasks should set a charter preference (`claude-opus-4.7`)
+ * to avoid silent vision degradation when GPT-5.5 is tried first.
  */
 export const DEFAULT_FALLBACK_CHAINS = {
-    premium: ['claude-opus-4.6', 'claude-opus-4.6-fast', 'claude-opus-4.5', 'claude-sonnet-4.6'],
-    standard: ['claude-sonnet-4.6', 'gpt-5.4', 'claude-sonnet-4.5', 'gpt-5.3-codex', 'claude-sonnet-4', 'gpt-5.2'],
-    fast: ['claude-haiku-4.5', 'gpt-5.1-codex-mini', 'gpt-4.1', 'gpt-5-mini']
+    premium: ['gpt-5.5', 'claude-opus-4.7', 'claude-opus-4.6', 'claude-opus-4.6-fast', 'claude-opus-4.5', 'claude-sonnet-4.6'],
+    standard: ['gpt-5.5', 'claude-sonnet-4.6', 'claude-sonnet-4.5', 'gpt-5.4', 'gpt-5.3-codex'],
+    fast: ['claude-haiku-4.5', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-4.1', 'gpt-5-mini']
 };
 /**
  * Model registry for lookups and availability checking.
@@ -610,18 +668,70 @@ export function writeAgentModelOverrides(squadDir, overrides) {
     writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
 }
 /**
- * Resolves the effective model for an agent spawn using the 5-layer hierarchy:
- *   Layer 0: Persistent config (.squad/config.json defaultModel)
+ * Reads the user's active Copilot CLI model selection.
+ *
+ * Source order matches Copilot CLI's own resolution priority (`--model` flag
+ * is process-local and not visible here, so we skip it):
+ *   1. `COPILOT_MODEL` env var
+ *   2. `$COPILOT_HOME/settings.json` `model` key (if `COPILOT_HOME` set)
+ *   3. `~/.copilot/settings.json` `model` key
+ *
+ * In-session model picker changes are not exposed by Copilot CLI to skills
+ * and cannot be detected here; users who change models mid-session must
+ * persist that choice via `.squad/config.json` defaultModel or a chat
+ * directive ("use gpt-5.5").
+ *
+ * @returns The Copilot session model if discoverable, otherwise null.
+ */
+export function readCopilotSessionModel() {
+    const envModel = process.env['COPILOT_MODEL'];
+    if (envModel && envModel.trim().length > 0) {
+        return envModel.trim();
+    }
+    const candidates = [];
+    const copilotHome = process.env['COPILOT_HOME'];
+    if (copilotHome) {
+        candidates.push(join(copilotHome, 'settings.json'));
+    }
+    candidates.push(join(homedir(), '.copilot', 'settings.json'));
+    for (const path of candidates) {
+        if (!existsSync(path))
+            continue;
+        try {
+            const raw = readFileSync(path, 'utf-8');
+            const parsed = JSON.parse(raw);
+            if (parsed !== null &&
+                typeof parsed === 'object' &&
+                typeof parsed.model === 'string' &&
+                parsed.model.length > 0) {
+                return parsed.model;
+            }
+        }
+        catch {
+            // Ignore parse errors and try next candidate
+        }
+    }
+    return null;
+}
+/**
+ * Resolves the effective model for an agent spawn using the 6-layer hierarchy:
+ *   Layer 0: Persistent config (.squad/config.json defaultModel + per-agent overrides)
  *   Layer 1: Session-wide user directive ("always use opus")
+ *   Layer 1.5: Copilot CLI session model (COPILOT_MODEL or ~/.copilot/settings.json)
  *   Layer 2: Charter preference (agent's ## Model section)
  *   Layer 3: Task-aware auto-selection (code → sonnet, docs → haiku)
  *   Layer 4: Default (claude-haiku-4.5)
  *
  * Per-agent overrides from config.json take priority over the global defaultModel.
  *
+ * Layer 1.5 lets squad inherit the host CLI's selected model without forcing
+ * the user to duplicate it in `.squad/config.json`. Squad's explicit layers
+ * (0–1) still win when they exist.
+ *
  * Economy mode modifier: when active (via economyMode option or config.json),
  * shifts model selection at Layer 3 and Layer 4 to cheaper alternatives per
- * ECONOMY_MODEL_MAP. Layers 0–2 (explicit user preferences) are never overridden.
+ * ECONOMY_MODEL_MAP. Explicit layers (0–2 and Layer 1.5 host directive) are
+ * never overridden.
  *
  * @param options - Resolution inputs
  * @returns Resolved model ID
@@ -645,6 +755,13 @@ export function resolveModel(options) {
     // Layer 1: Session-wide user directive (explicit — economy does not apply)
     if (sessionDirective) {
         return sessionDirective;
+    }
+    // Layer 1.5: Copilot CLI host session model — opt-in only
+    if (options.detectHostSession) {
+        const hostModel = readCopilotSessionModel();
+        if (hostModel) {
+            return hostModel;
+        }
     }
     // Layer 2: Charter preference (explicit — economy does not apply)
     if (charterPreference) {

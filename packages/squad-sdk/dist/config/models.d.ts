@@ -38,13 +38,28 @@ export interface ModelInfo {
     speed?: number;
     /** Per-token pricing in USD (if known) */
     pricing?: ModelPricing;
+    /**
+     * True if Copilot has deprecated this model (e.g., gpt-5.2-codex, claude-sonnet-4).
+     * Deprecated models stay in the catalog so existing user references don't break,
+     * but are excluded from default fallback chains.
+     */
+    deprecated?: boolean;
 }
 /**
  * Full model catalog from squad.agent.md.
  */
 export declare const MODEL_CATALOG: ModelInfo[];
 /**
- * Default fallback chains per tier from squad.agent.md.
+ * Default fallback chains per tier.
+ *
+ * Ordering principle: latest first, with the user's preferred flagship leading each
+ * chain. GPT-5.5 leads premium and standard per explicit user preference. Deprecated
+ * models (gpt-5.2*, gpt-5.1*, claude-sonnet-4) are excluded from chains but kept in
+ * MODEL_CATALOG for backwards compatibility with existing user config references.
+ *
+ * Caveat: GPT-5.5 vision capability is not documented in Copilot's model page.
+ * Visual/vision-required tasks should set a charter preference (`claude-opus-4.7`)
+ * to avoid silent vision degradation when GPT-5.5 is tried first.
  */
 export declare const DEFAULT_FALLBACK_CHAINS: Record<ModelTier, ModelId[]>;
 /**
@@ -218,18 +233,41 @@ export declare function writeModelPreference(squadDir: string, model: string | n
  */
 export declare function writeAgentModelOverrides(squadDir: string, overrides: Record<string, string> | null): void;
 /**
- * Resolves the effective model for an agent spawn using the 5-layer hierarchy:
- *   Layer 0: Persistent config (.squad/config.json defaultModel)
+ * Reads the user's active Copilot CLI model selection.
+ *
+ * Source order matches Copilot CLI's own resolution priority (`--model` flag
+ * is process-local and not visible here, so we skip it):
+ *   1. `COPILOT_MODEL` env var
+ *   2. `$COPILOT_HOME/settings.json` `model` key (if `COPILOT_HOME` set)
+ *   3. `~/.copilot/settings.json` `model` key
+ *
+ * In-session model picker changes are not exposed by Copilot CLI to skills
+ * and cannot be detected here; users who change models mid-session must
+ * persist that choice via `.squad/config.json` defaultModel or a chat
+ * directive ("use gpt-5.5").
+ *
+ * @returns The Copilot session model if discoverable, otherwise null.
+ */
+export declare function readCopilotSessionModel(): string | null;
+/**
+ * Resolves the effective model for an agent spawn using the 6-layer hierarchy:
+ *   Layer 0: Persistent config (.squad/config.json defaultModel + per-agent overrides)
  *   Layer 1: Session-wide user directive ("always use opus")
+ *   Layer 1.5: Copilot CLI session model (COPILOT_MODEL or ~/.copilot/settings.json)
  *   Layer 2: Charter preference (agent's ## Model section)
  *   Layer 3: Task-aware auto-selection (code → sonnet, docs → haiku)
  *   Layer 4: Default (claude-haiku-4.5)
  *
  * Per-agent overrides from config.json take priority over the global defaultModel.
  *
+ * Layer 1.5 lets squad inherit the host CLI's selected model without forcing
+ * the user to duplicate it in `.squad/config.json`. Squad's explicit layers
+ * (0–1) still win when they exist.
+ *
  * Economy mode modifier: when active (via economyMode option or config.json),
  * shifts model selection at Layer 3 and Layer 4 to cheaper alternatives per
- * ECONOMY_MODEL_MAP. Layers 0–2 (explicit user preferences) are never overridden.
+ * ECONOMY_MODEL_MAP. Explicit layers (0–2 and Layer 1.5 host directive) are
+ * never overridden.
  *
  * @param options - Resolution inputs
  * @returns Resolved model ID
@@ -242,5 +280,12 @@ export declare function resolveModel(options: {
     taskModel?: string | null;
     /** When true, apply economy mode substitution at Layer 3/4. Overrides config. */
     economyMode?: boolean;
+    /**
+     * When true, opt INTO Copilot CLI host session model auto-detection
+     * (reads `COPILOT_MODEL` env / `~/.copilot/settings.json`). Defaults to
+     * false so the function stays a pure resolver — production call sites
+     * explicitly opt in.
+     */
+    detectHostSession?: boolean;
 }): string;
 //# sourceMappingURL=models.d.ts.map

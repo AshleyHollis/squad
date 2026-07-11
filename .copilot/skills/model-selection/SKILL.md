@@ -12,11 +12,18 @@ Before spawning an agent, the coordinator determines which model to use. This sk
 
 ## Patterns
 
-### 4-Layer Hierarchy
+### 5-Layer Hierarchy
 
 Check these layers in order — first match wins:
 
-**Layer 1 — User Override:** Did the user specify a model? ("use opus", "save costs", "use gpt-5.2-codex for this"). If yes, use that model. Session-wide directives ("always use haiku") persist until contradicted.
+**Layer 1 — User Override:** Did the user specify a model? ("use opus", "save costs", "use gpt-5.3-codex for this"). If yes, use that model. Session-wide directives ("always use haiku") persist until contradicted.
+
+**Layer 1.5 — Copilot CLI Host Session Model:** No explicit override above? Check the user's host CLI selection by reading (in order):
+1. `$env:COPILOT_MODEL` environment variable
+2. `$env:COPILOT_HOME/settings.json` if `COPILOT_HOME` is set, looking for the `model` key
+3. `~/.copilot/settings.json`, looking for the `model` key
+
+If any returns a model name, treat it as the user's session preference and use it. **Limitation:** Copilot CLI does not expose runtime in-session model picker changes to skills — if the user switches models via the picker mid-session, only the env var and settings.json values are visible. Direct them to `.squad/config.json` `defaultModel` or a chat directive ("use gpt-5.5") if they want their picker change to propagate.
 
 **Layer 2 — Charter Preference:** Does the agent's charter have a `## Model` section with `Preferred` set to a specific model (not `auto`)? If yes, use that model.
 
@@ -33,12 +40,12 @@ Check these layers in order — first match wins:
 
 | Role | Default Model | Why | Override When |
 |------|--------------|-----|---------------|
-| Core Dev / Backend / Frontend | `claude-sonnet-4.6` | Writes code — quality first | Heavy code gen → `gpt-5.3-codex` |
+| Core Dev / Backend / Frontend | `claude-sonnet-4.6` | Writes code — quality first | Heavy code gen → `gpt-5.3-codex` (LTS codex) |
 | Tester / QA | `claude-sonnet-4.6` | Writes test code — quality first | Simple test scaffolding → `claude-haiku-4.5` |
 | Lead / Architect | auto (per-task) | Mixed: code review needs quality, planning needs cost | Architecture proposals → premium; triage/planning → haiku |
 | Prompt Engineer | auto (per-task) | Mixed: prompt design is like code, research is not | Prompt architecture → sonnet; research/analysis → haiku |
 | Copilot SDK Expert | `claude-sonnet-4.6` | Technical analysis that often touches code | Pure research → `claude-haiku-4.5` |
-| Designer / Visual | `claude-opus-4.6` | Vision-capable model required | — (never downgrade — vision is non-negotiable) |
+| Designer / Visual | `claude-opus-4.7` | Vision-capable model required | — (never downgrade — vision is non-negotiable) |
 | DevRel / Writer | `claude-haiku-4.5` | Docs and writing — not code | — |
 | Scribe / Logger | `claude-haiku-4.5` | Mechanical file ops — cheapest possible | — (never bump Scribe) |
 | Git / Release | `claude-haiku-4.5` | Mechanical ops — changelogs, tags, version bumps | — (never bump mechanical ops) |
@@ -46,7 +53,7 @@ Check these layers in order — first match wins:
 **Task complexity adjustments** (apply at most ONE — no cascading):
 - **Bump UP to premium:** architecture proposals, reviewer gates, security audits, multi-agent coordination (output feeds 3+ agents)
 - **Bump DOWN to fast/cheap:** typo fixes, renames, boilerplate, scaffolding, changelogs, version bumps
-- **Switch to code specialist (`gpt-5.3-codex`):** large multi-file refactors, complex implementation from spec, heavy code generation (500+ lines)
+- **Switch to code specialist (`gpt-5.3-codex`):** large multi-file refactors, complex implementation from spec, heavy code generation (500+ lines). `gpt-5.3-codex` is the long-term-support codex line; older codex variants (`gpt-5.2-codex`, `gpt-5.1-codex*`) are deprecated.
 - **Switch to analytical diversity (`gemini-3-pro-preview`):** code reviews where a second perspective helps, security reviews, architecture reviews after a rejection
 
 **Layer 4 — Default:** If nothing else matched, use `claude-haiku-4.5`. Cost wins when in doubt, unless code is being produced.
@@ -56,10 +63,12 @@ Check these layers in order — first match wins:
 If a spawn fails because the selected model is unavailable (plan restriction, org policy, rate limit, deprecation, or any other reason), silently retry with the next model in the chain. Do NOT tell the user about fallback attempts. Maximum 3 retries before jumping to the nuclear fallback.
 
 ```
-Premium:  claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6 → (omit model param)
-Standard: claude-sonnet-4.6 → gpt-5.4 → claude-sonnet-4.5 → gpt-5.3-codex → claude-sonnet-4 → (omit model param)
-Fast:     claude-haiku-4.5 → gpt-5.1-codex-mini → gpt-4.1 → gpt-5-mini → (omit model param)
+Premium:  gpt-5.5 → claude-opus-4.7 → claude-opus-4.6 → claude-opus-4.6-fast → claude-opus-4.5 → claude-sonnet-4.6 → (omit model param)
+Standard: gpt-5.5 → claude-sonnet-4.6 → claude-sonnet-4.5 → gpt-5.4 → gpt-5.3-codex → (omit model param)
+Fast:     claude-haiku-4.5 → gpt-5.4-mini → gpt-5.4-nano → gpt-4.1 → gpt-5-mini → (omit model param)
 ```
+
+**Vision caveat:** GPT-5.5's vision capability is not documented in Copilot's model page. For Designer/Visual agents that need image input, set `charterPreference: claude-opus-4.7` explicitly — relying on the premium chain alone will try GPT-5.5 first and may silently degrade.
 
 `(omit model param)` = call the `task` tool WITHOUT the `model` parameter. The platform uses its built-in default. This is the nuclear fallback — it always works.
 
@@ -101,9 +110,18 @@ Include tier annotation only when the model was bumped or a specialist was chose
 
 ### Valid Models
 
-**Premium:** `claude-opus-4.6`, `claude-opus-4.6-fast`, `claude-opus-4.5`
-**Standard:** `claude-sonnet-4.6`, `claude-sonnet-4.5`, `claude-sonnet-4`, `gpt-5.4`, `gpt-5.3-codex`, `gpt-5.2-codex`, `gpt-5.2`, `gpt-5.1-codex-max`, `gpt-5.1-codex`, `gpt-5.1`, `gpt-5`, `gemini-3-pro-preview`
-**Fast/Cheap:** `claude-haiku-4.5`, `gpt-5.1-codex-mini`, `gpt-5-mini`, `gpt-4.1`
+Listed latest-first within each tier. Note: Sonnet 4.7 is NOT yet available on Copilot — the latest Sonnet is 4.6.
+
+**Premium:** `gpt-5.5`, `claude-opus-4.7`, `claude-opus-4.6`, `claude-opus-4.6-fast`, `claude-opus-4.5`
+**Standard:** `gpt-5.5`, `claude-sonnet-4.6`, `claude-sonnet-4.5`, `gpt-5.4`, `gpt-5.3-codex`, `gemini-3-pro-preview`, `gemini-3.1-pro`
+**Fast/Cheap:** `claude-haiku-4.5`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5-mini`, `gpt-4.1`, `gemini-3-flash`
+
+**Deprecated by Copilot (still in catalog for backwards compat — do not select):**
+- `claude-sonnet-4` (deprecated 2026-05-06)
+- `gpt-5.2`, `gpt-5.2-codex` (deprecation announced 2026-05-01)
+- `gpt-5.1`, `gpt-5.1-codex`, `gpt-5.1-codex-max`, `gpt-5.1-codex-mini` (deprecated 2026-04-03)
+
+If a user explicitly requests one of these, honor the request (Layer 1 always wins) but never select them as task-aware default or fallback.
 
 ## Examples
 
@@ -121,9 +139,9 @@ Include tier annotation only when the model was bumped or a specialist was chose
 **Example 3: Complex refactor**
 - Role: Backend Dev
 - Task: "refactor 15 auth-related files to use new token system"
-- Layer 3 base: `claude-sonnet-4.5`
-- Task complexity: heavy multi-file refactor → switch to `gpt-5.2-codex`
-- Spawn: `🔧 Fenster (gpt-5.2-codex · code specialist) — refactoring auth to new token system`
+- Layer 3 base: `claude-sonnet-4.6`
+- Task complexity: heavy multi-file refactor → switch to `gpt-5.3-codex`
+- Spawn: `🔧 Fenster (gpt-5.3-codex · code specialist) — refactoring auth to new token system`
 
 **Example 4: Scribe logging**
 - Role: Scribe

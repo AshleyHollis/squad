@@ -65,7 +65,7 @@ export async function spawnAgent(name, task, registry, options = { mode: 'sync' 
     });
     try {
         const systemPrompt = buildAgentPrompt(charter, { systemContext: options.systemContext });
-        // Resolve model using 4-layer priority: user override → charter → task-auto → default
+        // Resolve model using 5-layer priority: user override → host session → charter → task-auto → default
         const parsed = parseCharterMarkdown(charter);
         const charterPref = parsed.modelPreference;
         const resolved = resolveModel({
@@ -73,6 +73,7 @@ export async function spawnAgent(name, task, registry, options = { mode: 'sync' 
             charterPreference: charterPref,
             taskType: options.taskType ?? 'code',
             agentRole: name,
+            detectHostSession: true,
         });
         debugLog('spawnAgent: model resolved for', name, `→ ${resolved.model} (source: ${resolved.source})`);
         if (!options.client) {
